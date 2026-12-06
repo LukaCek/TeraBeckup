@@ -11,12 +11,14 @@ import (
 	"strings"
 
 	"github.com/LukaCek/TeraBeckup/internal/repository"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
 type Config struct{
 	Version int `json:"version"`
 	TokenFile string `json:"api_token_file"`
 	Repositories []repository.Config `json:"repositories"`
+	TrueNAS *truenas.Settings `json:"truenas,omitempty"`
 }
 
 func privateRead(path string,limit int64)([]byte,error){
@@ -53,5 +55,25 @@ func Load(path,stateDir string)(Config,string,error){
 		}
 		if filepath.IsAbs(r.Location)&&(overlap(r.Location,state)||contains(r.Location,abs)||contains(r.Location,c.TokenFile)){return c,"",errors.New("repository overlaps private engine state or configuration")}
 	}
+	if c.TrueNAS!=nil{
+		if err:=c.TrueNAS.Validate(c.Repositories);err!=nil{return c,"",err}
+		for _,r:=range c.Repositories{
+			for _,root:=range append(append([]string(nil),r.SourceRoots...),r.RestoreRoot){
+				if contains(root,c.TrueNAS.Connection.APIKeyFile)||(c.TrueNAS.Connection.CAFile!=""&&contains(root,c.TrueNAS.Connection.CAFile)){return c,"",errors.New("TrueNAS credential or CA overlaps a data root")}
+				for _,other:=range c.Repositories{
+					if contains(root,other.PasswordFile)||(other.RcloneConfig!=""&&contains(root,other.RcloneConfig)){return c,"",errors.New("data root overlaps another repository secret")}
+				}
+			}
+		}
+	}
 	return c,strings.TrimSpace(string(t)),nil
+}
+
+func LoadNASConnection(path string)(truenas.ConnectionConfig,error){
+	var c truenas.ConnectionConfig
+	abs,err:=filepath.Abs(path);if err!=nil{return c,err}
+	b,err:=privateRead(abs,64*1024);if err!=nil{return c,err}
+	d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+	if d.Decode(&c)!=nil||d.Decode(new(any))!=io.EOF{return c,errors.New("invalid TrueNAS connection config")}
+	return c,nil
 }

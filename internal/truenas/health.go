@@ -28,6 +28,7 @@ func(c *Client)Pools(ctx context.Context)([]Pool,error){
 
 type Health struct{
 	Pool string `json:"pool"`
+	GUID string `json:"guid,omitempty"`
 	Allowed bool `json:"allowed"`
 	Reason string `json:"reason"`
 }
@@ -36,7 +37,13 @@ func idle(raw json.RawMessage)bool{
 	if string(raw)=="null"{return true}
 	if len(raw)==0{return false}
 	var v struct{State *string `json:"state"`}
-	if json.Unmarshal(raw,&v)!=nil||v.State==nil{return false}
+	if json.Unmarshal(raw,&v)!=nil{return false}
+	if v.State==nil{
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw,&fields)!=nil||string(fields["state"])!="null"{return false}
+		for _,value:=range fields{if string(value)!="null"{return false}}
+		return true
+	}
 	switch *v.State{case "NONE","FINISHED","CANCELED":return true;default:return false}
 }
 
@@ -48,6 +55,8 @@ func Evaluate(pool string,list []Pool)Health{
 	for i:=range list{if list[i].Name==pool{if found!=nil{return h};found=&list[i]}}
 	if found==nil{return h}
 	p:=found
+	h.GUID=p.GUID
+	if p.GUID==""{return h}
 	if p.Status!="ONLINE"||p.Healthy==nil||!*p.Healthy||p.Warning==nil||*p.Warning{h.Reason="pool_unhealthy";return h}
 	if !idle(p.Scan)||!idle(p.Expand){h.Reason="pool_busy_or_unknown";return h}
 	if p.Size==nil||p.Free==nil||*p.Size<=0||*p.Free<0||*p.Free>*p.Size{h.Reason="capacity_unknown";return h}

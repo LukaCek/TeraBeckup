@@ -26,7 +26,7 @@ func TestDiscoveryAndHealthRPC(t *testing.T){
 	})
 	client,err:=NewClient(c);if err!=nil{t.Fatal(err)}
 	ds,err:=client.Datasets(context.Background());if err!=nil||len(ds)!=1{t.Fatal(ds,err)}
-	if _,err:=Select(ds,Selection{Dataset:"tank/photos",Source:"/mnt/tank/photos"});err!=nil{t.Fatal(err)}
+	if _,err:=Select(ds,Selection{Dataset:"tank/photos",Source:"/mnt/tank/photos",PoolGUID:"123"});err!=nil{t.Fatal(err)}
 	h,err:=client.Health(context.Background(),"tank");if err!=nil||!h.Allowed{t.Fatal(h,err)}
 }
 func TestSelectionFailClosed(t *testing.T){
@@ -41,7 +41,7 @@ func TestSelectionFailClosed(t *testing.T){
 	}{
 		d:=goodDataset();change(&d);if d.Eligible(){t.Fatal("unsafe dataset eligible",d)}
 	}
-	for _,s:=range []Selection{{"tank/photos","/mnt/tank/photos/child"},{"tank/../photos","/mnt/tank/../photos"},{"tank/.system","/mnt/tank/.system"}}{
+	for _,s:=range []Selection{{"tank/photos","/mnt/tank/photos/child","123"},{"tank/../photos","/mnt/tank/../photos","123"},{"tank/.system","/mnt/tank/.system","123"}}{
 		if s.Validate()==nil{t.Fatal("accepted",s)}
 	}
 }

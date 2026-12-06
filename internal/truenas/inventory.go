@@ -39,7 +39,7 @@ func(d Dataset)Eligible()bool{
 
 func(c *Client)Datasets(ctx context.Context)([]Dataset,error){
 	var out []Dataset
-	err:=c.call(ctx,"pool.dataset.query",[]any{[]any{},map[string]any{"extra":map[string]any{"flat":true,"retrieve_children":false,"retrieve_user_props":false,"properties":[]string{}}}},&out)
+	err:=c.call(ctx,"pool.dataset.query",[]any{[]any{},map[string]any{"extra":map[string]any{"flat":true,"retrieve_children":true,"retrieve_user_props":false}}},&out)
 	if err!=nil{return nil,err}
 	if out==nil{return nil,errors.New("invalid dataset inventory")}
 	seen:=map[string]bool{}
@@ -51,10 +51,11 @@ func(c *Client)Datasets(ctx context.Context)([]Dataset,error){
 type Selection struct{
 	Dataset string `json:"dataset"`
 	Source string `json:"source"`
+	PoolGUID string `json:"pool_guid"`
 }
 
 func(s Selection)Validate()error{
-	if !validDataset(s.Dataset)||s.Source!="/mnt/"+s.Dataset||filepath.Clean(s.Source)!=s.Source{return errors.New("invalid dataset selection: use exact /mnt/dataset path")}
+	if !regexp.MustCompile("^[0-9]{1,20}$").MatchString(s.PoolGUID)||s.PoolGUID=="0"||!validDataset(s.Dataset)||s.Source!="/mnt/"+s.Dataset||filepath.Clean(s.Source)!=s.Source{return errors.New("invalid dataset selection: use exact /mnt/dataset path")}
 	return nil
 }
 

@@ -24,7 +24,7 @@ type fakeNAS struct{
 	createUncertain bool
 }
 func(f *fakeNAS)Datasets(context.Context)([]Dataset,error){return []Dataset{goodDataset()},nil}
-func(f *fakeNAS)Health(context.Context,string)(Health,error){return Health{Pool:"tank",Allowed:!f.unhealthy.Load()},nil}
+func(f *fakeNAS)Health(context.Context,string)(Health,error){return Health{Pool:"tank",GUID:"123",Allowed:!f.unhealthy.Load()},nil}
 func(f *fakeNAS)createSnapshot(ctx context.Context,d,n string)(Snapshot,error){
 	f.creates++;f.exists=true;f.snap=Snapshot{ID:d+"@"+n,Dataset:d,Name:n,TXG:"123"}
 	if f.createUncertain{return Snapshot{},errors.New("lost response")}
@@ -53,7 +53,7 @@ func runnerFixture(t *testing.T)(*Runner,*fakeNAS,*fakeBackup,store.Job){
 	dir:=filepath.Join(t.TempDir(),"state");if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}
 	journal,err:=OpenJournal(dir);if err!=nil{t.Fatal(err)}
 	nas:=&fakeNAS{};b:=&fakeBackup{}
-	r:=&Runner{api:nas,base:b,journal:journal,selection:Selection{"tank/photos","/mnt/tank/photos"},repository:"test",verify:func(string,string)error{return nil},poll:10*time.Millisecond}
+	r:=&Runner{api:nas,base:b,journal:journal,selection:Selection{"tank/photos","/mnt/tank/photos","123"},repository:"test",verify:func(string,string)error{return nil},poll:10*time.Millisecond}
 	j:=store.Job{ID:1,State:store.Running,Spec:store.Spec{Repository:"test",Kind:store.Backup,Source:"/mnt/tank/photos"}}
 	return r,nas,b,j
 }

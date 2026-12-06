@@ -7,6 +7,7 @@ import(
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LukaCek/TeraBeckup/internal/store"
@@ -44,7 +45,7 @@ func NewRunner(client *Client,base backupRunner,journal *Journal,repository stri
 
 func(r *Runner)health(ctx context.Context,pool string)error{
 	h,err:=r.api.Health(ctx,pool)
-	if err!=nil||!h.Allowed{return jobError("truenas_pool_unsafe")}
+	if err!=nil||!h.Allowed||h.GUID!=r.selection.PoolGUID{return jobError("truenas_pool_unsafe")}
 	return nil
 }
 
@@ -107,6 +108,7 @@ func(r *Runner)ReconcileAbsent(ctx context.Context,confirmed bool)error{
 	i,ok,err:=r.journal.Pending(r.repository)
 	if err!=nil{return err};if !ok{return errors.New("no pending snapshot")}
 	if i.Dataset!=r.selection.Dataset{return ErrPending}
+	if err:=r.health(ctx,strings.SplitN(i.Dataset,"/",2)[0]);err!=nil{return err}
 	_,found,err:=r.api.findSnapshot(ctx,i.Dataset,i.Name)
 	if err!=nil||found{return ErrPending}
 	return r.journal.clear(i)
