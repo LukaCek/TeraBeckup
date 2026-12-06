@@ -22,6 +22,8 @@ func TestDiscoveryAndHealthRPC(t *testing.T){
 			_ = reply(conn,req.ID,[]Dataset{goodDataset()})
 		case "pool.query":
 			_ = reply(conn,req.ID,[]Pool{goodPool()})
+		case "alert.list":
+			_ = reply(conn,req.ID,[]StorageAlert{})
 		}
 	})
 	client,err:=NewClient(c);if err!=nil{t.Fatal(err)}

@@ -30,3 +30,8 @@ jobs:
         run: |
           /tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" init-state
           test "$(/tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" jobs)" = '[]'
+      - name: Validate experimental TrueNAS Compose template (no deployment)
+        env:
+          NAS_STATE_DIR: /mnt/healthy-test/state
+          NAS_DATASET_DIR: /mnt/testpool/terabeckup-test
+        run: docker compose -f compose.truenas.yaml config --quiet

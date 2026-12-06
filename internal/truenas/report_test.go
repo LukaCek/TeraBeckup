@@ -14,6 +14,7 @@ func TestReadOnlyReport(t *testing.T){
 		case "system.version":_ = reply(conn,req.ID,"TrueNAS-25.10.5")
 		case "pool.dataset.query":_ = reply(conn,req.ID,[]Dataset{goodDataset()})
 		case "pool.query":_ = reply(conn,req.ID,[]Pool{goodPool()})
+		case "alert.list":_ = reply(conn,req.ID,[]StorageAlert{})
 		}
 	})
 	client,err:=NewClient(c);if err!=nil{t.Fatal(err)}

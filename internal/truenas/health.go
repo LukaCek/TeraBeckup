@@ -67,5 +67,9 @@ func Evaluate(pool string,list []Pool)Health{
 func(c *Client)Health(ctx context.Context,pool string)(Health,error){
 	list,err:=c.Pools(ctx)
 	if err!=nil{return Health{Pool:pool,Reason:"api_unavailable"},err}
-	return Evaluate(pool,list),nil
+	h:=Evaluate(pool,list)
+	if !h.Allowed{return h,nil}
+	alerts,err:=c.StorageAlerts(ctx)
+	if err!=nil{h.Allowed=false;h.Reason="storage_alerts_unavailable";return h,err}
+	return ApplyStorageAlerts(h,alerts),nil
 }

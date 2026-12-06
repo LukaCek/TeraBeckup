@@ -68,6 +68,7 @@ type Report struct{
 	Supported bool `json:"supported"`
 	Datasets []DatasetInfo `json:"datasets"`
 	Pools []PoolInfo `json:"pools"`
+	Alerts []StorageAlert `json:"storage_alerts"`
 }
 type Inventory struct{
 	client *Client
@@ -83,12 +84,13 @@ func(i *Inventory)Inspect(ctx context.Context)(Report,error){
 	v,err:=i.client.Version(ctx);if err!=nil{return report,err};report.Version=v;report.Supported=SupportedVersion(v)
 	ds,err:=i.client.Datasets(ctx);if err!=nil{return report,err}
 	pools,err:=i.client.Pools(ctx);if err!=nil{return report,err}
+	alerts,err:=i.client.StorageAlerts(ctx);if err!=nil{return report,err};report.Alerts=alerts
 	for _,d:=range ds{
 		info:=DatasetInfo{Dataset:d,Eligible:d.Eligible()}
 		for repo,s:=range i.selections{if s.Dataset==d.ID{info.SelectedRepository=repo;break}}
 		report.Datasets=append(report.Datasets,info)
 	}
-	for _,p:=range pools{report.Pools=append(report.Pools,PoolInfo{Name:p.Name,GUID:p.GUID,Status:p.Status,Size:p.Size,Free:p.Free,Health:Evaluate(p.Name,pools)})}
+	for _,p:=range pools{report.Pools=append(report.Pools,PoolInfo{Name:p.Name,GUID:p.GUID,Status:p.Status,Size:p.Size,Free:p.Free,Health:ApplyStorageAlerts(Evaluate(p.Name,pools),alerts)})}
 	sort.Slice(report.Pools,func(a,b int)bool{return report.Pools[a].Name<report.Pools[b].Name})
 	return report,nil
 }
