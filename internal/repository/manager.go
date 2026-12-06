@@ -194,7 +194,7 @@ func(m *Manager)run(ctx context.Context,j store.Job,output io.Writer,snapshotPat
 		digest:=sha256.Sum256([]byte(j.Spec.Source))
 		host:="terabeckup-"+m.config.ID+"-"+hex.EncodeToString(digest[:16])
 		args=args[:len(args)-len([]string{"backup","--json","--host","host","--tag","tag","--","source"})]
-		args=append(args,"backup","--json","--host",host,"--group-by","host","--tag",fmt.Sprintf("job-%d",j.ID),"--tag","dataset-"+hex.EncodeToString(digest[:16]),"--one-file-system","--exclude",".zfs","--",".")
+		args=append(args,"backup","--json","--host",host,"--group-by","host","--tag",fmt.Sprintf("job-%d",j.ID),"--tag","dataset-"+hex.EncodeToString(digest[:16]),"--one-file-system","--exclude",filepath.Join(snapshotPath,".zfs"),"--",".")
 	}
 	if j.Spec.Kind==store.Restore{
 		if err:=os.Mkdir(j.Spec.Target,0700);err!=nil{return err}
