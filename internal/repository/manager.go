@@ -1,0 +1,183 @@
+// Package repository maps typed jobs to a small, fixed Restic command set.
+// Its configuration is trusted local administrator input, not an API payload.
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/LukaCek/TeraBeckup/internal/store"
+)
+
+var (
+	ErrUnsafePath = errors.New("path outside approved directories or not canonical")
+	ErrConfig = errors.New("invalid repository configuration")
+	ErrJob = errors.New("invalid repository job")
+	idPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+	folderPattern = regexp.MustCompile("^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$")
+)
+
+type Config struct {
+	ID string `json:"id"`
+	Location string `json:"location"` // absolute local path or rclone:terabox:folder
+	PasswordFile string `json:"password_file"`
+	RcloneConfig string `json:"rclone_config,omitempty"`
+	SourceRoots []string `json:"source_roots"`
+	RestoreRoot string `json:"restore_root"`
+}
+
+type Manager struct {
+	config Config
+	restic string
+	rclone string
+	remote bool
+}
+
+func cleanAbsolute(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path)==path && path!="/" && !strings.ContainsRune(path,0)
+}
+
+func contains(root,path string) bool {
+	rel,err:=filepath.Rel(root,path)
+	return err==nil && rel!=".." && !strings.HasPrefix(rel,".."+string(filepath.Separator))
+}
+
+func overlaps(a,b string) bool { return contains(a,b)||contains(b,a) }
+
+// Reject symlink aliases. This is a conservative path check, not a sandbox;
+// production must also enforce read-only source mounts and isolated restore roots.
+func existingDir(path string) error {
+	if !cleanAbsolute(path) { return ErrUnsafePath }
+	real,err:=filepath.EvalSymlinks(path)
+	if err!=nil { return err }
+	if real!=path { return ErrUnsafePath }
+	info,err:=os.Stat(path)
+	if err!=nil { return err }
+	if !info.IsDir() { return ErrUnsafePath }
+	return nil
+}
+
+func privateFile(path string) error {
+	if !cleanAbsolute(path) { return ErrConfig }
+	real,err:=filepath.EvalSymlinks(path)
+	if err!=nil { return err }
+	if real!=path { return ErrConfig }
+	info,err:=os.Lstat(path)
+	if err!=nil { return err }
+	if !info.Mode().IsRegular()||info.Mode().Perm()&0077!=0||info.Size()==0 { return ErrConfig }
+	return nil
+}
+
+func newDirPath(path string) error {
+	if !cleanAbsolute(path) { return ErrUnsafePath }
+	if err:=existingDir(filepath.Dir(path));err!=nil { return err }
+	_,err:=os.Lstat(path)
+	if err==nil { return errors.New("restore destination must not exist") }
+	if !errors.Is(err,os.ErrNotExist) { return err }
+	return nil
+}
+
+func New(config Config,restic,rclone string) (*Manager,error) {
+	if !idPattern.MatchString(config.ID)||!cleanAbsolute(restic)||len(config.SourceRoots)==0 { return nil,ErrConfig }
+	config.SourceRoots=append([]string(nil),config.SourceRoots...)
+	if err:=privateFile(config.PasswordFile);err!=nil{return nil,fmt.Errorf("password file: %w",err)}
+	if err:=existingDir(config.RestoreRoot);err!=nil{return nil,fmt.Errorf("restore root: %w",err)}
+	remote:=strings.HasPrefix(config.Location,"rclone:terabox:")
+	if remote {
+		if !folderPattern.MatchString(strings.TrimPrefix(config.Location,"rclone:terabox:"))||!cleanAbsolute(rclone){return nil,ErrConfig}
+		if err:=privateFile(config.RcloneConfig);err!=nil{return nil,fmt.Errorf("rclone config: %w",err)}
+	} else {
+		if config.RcloneConfig!=""||!cleanAbsolute(config.Location){return nil,ErrConfig}
+		if err:=existingDir(filepath.Dir(config.Location));err!=nil{return nil,err}
+		if _,err:=os.Lstat(config.Location);err==nil{
+			if err:=existingDir(config.Location);err!=nil{return nil,err}
+		}else if !errors.Is(err,os.ErrNotExist){return nil,err}
+		if overlaps(config.Location,config.RestoreRoot)||contains(config.Location,config.PasswordFile){return nil,ErrConfig}
+	}
+	if contains(config.RestoreRoot,config.PasswordFile)||(remote&&contains(config.RestoreRoot,config.RcloneConfig)){return nil,ErrConfig}
+	for _,root:=range config.SourceRoots{
+		if err:=existingDir(root);err!=nil{return nil,err}
+		if overlaps(root,config.RestoreRoot)||contains(root,config.PasswordFile)||(remote&&contains(root,config.RcloneConfig))||(!remote&&overlaps(root,config.Location)){return nil,ErrConfig}
+	}
+	return &Manager{config:config,restic:restic,rclone:rclone,remote:remote},nil
+}
+
+func (m *Manager) ID() string { return m.config.ID }
+
+// arguments validates every job again immediately before execution. No arbitrary
+// options, shell expansion, force-unlock, forget or destructive prune are exposed.
+func (m *Manager) arguments(j store.Job) ([]string,error) {
+	if j.ID<=0||j.State!=store.Running||j.Spec.Repository!=m.config.ID||j.Spec.Validate()!=nil{return nil,ErrJob}
+	if err:=privateFile(m.config.PasswordFile);err!=nil{return nil,err}
+	if m.remote {
+		if err:=privateFile(m.config.RcloneConfig);err!=nil{return nil,err}
+	}else{
+		if err:=existingDir(filepath.Dir(m.config.Location));err!=nil{return nil,err}
+		if _,err:=os.Lstat(m.config.Location);err==nil{
+			if err:=existingDir(m.config.Location);err!=nil{return nil,err}
+		}else if !errors.Is(err,os.ErrNotExist){return nil,err}
+	}
+	args:=[]string{"--no-cache","--repo",m.config.Location,"--password-file",m.config.PasswordFile}
+	if m.remote{
+		connections:="1"
+		if j.Spec.Kind==store.Prune{connections="2"}
+		args=append(args,"-o","rclone.program="+m.rclone,"-o","rclone.connections="+connections,"-o","rclone.args=serve restic --stdio --transfers 1 --checkers 1")
+	}
+	switch j.Spec.Kind {
+	case store.Init:
+		return append(args,"init"),nil
+	case store.Backup:
+		approved:=false
+		for _,root:=range m.config.SourceRoots{if contains(root,j.Spec.Source){approved=true;break}}
+		if !approved{return nil,ErrUnsafePath}
+		if err:=existingDir(j.Spec.Source);err!=nil{return nil,err}
+		return append(args,"backup","--json","--host","terabeckup-"+m.config.ID,"--tag",fmt.Sprintf("job-%d",j.ID),"--",j.Spec.Source),nil
+	case store.Check:
+		return append(args,"check","--read-data"),nil
+	case store.Restore:
+		if j.Spec.Target==m.config.RestoreRoot||!contains(m.config.RestoreRoot,j.Spec.Target){return nil,ErrUnsafePath}
+		if err:=newDirPath(j.Spec.Target);err!=nil{return nil,err}
+		return append(args,"restore",j.Spec.Snapshot,"--target",j.Spec.Target),nil
+	case store.Prune:
+		return append(args,"prune","--dry-run"),nil
+	default:
+		return nil,ErrJob
+	}
+}
+
+// Run uses a fixed executable and a minimal environment. Cancellation kills
+// the process group in this development step; graceful cancellation and crash
+// reconciliation must be implemented before enabling scheduled/live operations.
+func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
+	if err:=ctx.Err();err!=nil{return err}
+	args,err:=m.arguments(j)
+	if err!=nil{return err}
+	if j.Spec.Kind==store.Restore{
+		if err:=os.Mkdir(j.Spec.Target,0700);err!=nil{return err}
+	}
+	if output==nil{output=io.Discard}
+	cmd:=exec.CommandContext(ctx,m.restic,args...)
+	cmd.Env=[]string{"PATH=/usr/local/bin:/usr/bin:/bin","LANG=C.UTF-8","HOME="+filepath.Dir(m.config.PasswordFile)}
+	if m.remote{cmd.Env=append(cmd.Env,"RCLONE_CONFIG="+m.config.RcloneConfig)}
+	cmd.Stdout=output
+	cmd.Stderr=output
+	cmd.SysProcAttr=&syscall.SysProcAttr{Setpgid:true}
+	cmd.Cancel=func()error{
+		err:=syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
+		if errors.Is(err,syscall.ESRCH){return os.ErrProcessDone}
+		return err
+	}
+	cmd.WaitDelay=5*time.Second
+	err=cmd.Run()
+	if ctx.Err()!=nil{return ctx.Err()}
+	return err
+}

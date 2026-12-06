@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 15
     env:
       CGO_ENABLED: "1"
+      REQUIRE_RESTIC: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,6 +20,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Install Restic for local integration test
+        run: sudo apt-get update -qq && sudo apt-get install -y restic
       - run: go mod verify
       - run: go vet ./...
       - run: go test -race -count=1 ./...
