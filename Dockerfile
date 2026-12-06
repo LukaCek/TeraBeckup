@@ -1,5 +1,5 @@
 FROM golang:1.25-bookworm AS build
-ARG TERABOX_REF=main
+ARG TERABOX_REF=38482fe6bdabae350c627a43d3a4f57691bfb725
 RUN git clone https://github.com/mill-master/rclone-terabox.git /src \
  && git -C /src checkout --detach "$TERABOX_REF" \
  && git -C /src rev-parse HEAD > /src/upstream-commit.txt \
