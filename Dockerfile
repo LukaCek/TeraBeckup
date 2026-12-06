@@ -5,6 +5,14 @@ RUN git clone https://github.com/mill-master/rclone-terabox.git /src \
  && git -C /src rev-parse HEAD > /src/upstream-commit.txt \
  && cd /src && RCLONE_VERSION=v1.75.0 bash build.sh
 
+FROM golang:1.25-bookworm AS engine-build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN mkdir -p /out && CGO_ENABLED=1 go build -mod=readonly -trimpath -o /out/terabeckup ./cmd/terabeckup
+
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates restic python3 python3-opencv qrencode diffutils \
@@ -16,6 +24,9 @@ COPY --from=build /src/bin/terabox-login /usr/local/bin/terabox-login
 COPY --from=build /src/upstream-commit.txt /usr/local/share/terabox-upstream-commit.txt
 COPY --chmod=755 test.sh /usr/local/bin/terabackup-test
 COPY --chmod=755 local-test.sh /usr/local/bin/terabackup-local-test
+COPY --from=engine-build /out/terabeckup /usr/local/bin/terabeckup
+COPY --chmod=755 engine-demo-init.py /usr/local/bin/engine-demo-init
+COPY --chmod=755 engine-demo-test.py /usr/local/bin/engine-demo-test
 USER tester
 ENV RCLONE_CONFIG=/work/rclone.conf
 ENV HOME=/home/tester

@@ -1,0 +1,17 @@
+# Isolated Phase 2 demo only; never attach production datasets yet.
+services:
+  engine:
+    build:
+      context: .
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - engine-data:/work
+    command: ["terabeckup", "-state-dir", "/work/demo-state", "-config", "/work/engine.json", "-listen", "0.0.0.0:8080", "-allow-non-loopback", "serve"]
+volumes:
+  engine-data:

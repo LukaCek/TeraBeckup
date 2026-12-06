@@ -37,4 +37,20 @@ Serialize repository operations; use a stable backup identity, explicit state an
 
 ## Backup Engine development
 
-See [Phase 2 design and progress](docs/phase-2.md). Local state inspection: `go run ./cmd/terabeckup -state-dir ./engine-state init-state` and `go run ./cmd/terabeckup -state-dir ./engine-state jobs`. No live cloud operations are enabled in step 2.1.
+See [Phase 2 design and progress](docs/phase-2.md). The authenticated Go service supports queued Restic operations, schedules, cancellation, progress and conservative recovery gates. It is still experimental. See the isolated local demo below.
+
+
+### Run the Phase 2 Docker demo
+
+Use a healthy development host or Codespaces. The demo has its own persistent volume and local synthetic data; it does not reuse the TeraBox PoC volume.
+
+    docker compose -f compose.engine.yaml build
+    docker compose -f compose.engine.yaml run --rm engine engine-demo-init
+    docker compose -f compose.engine.yaml up -d --no-build
+    docker compose -f compose.engine.yaml run --rm engine engine-demo-test
+
+The last command initializes a local encrypted repository if needed, backs up synthetic data through the HTTP API, restores it, compares bytes and checks the repository. Prune is preview-only. To stop the service without deleting its state:
+
+    docker compose -f compose.engine.yaml stop engine
+
+Do not publish port 8080. Keep Codespaces port visibility private. The service uses HTTP with a bearer token on loopback or the isolated demo Docker network only. Do not mount real datasets or use production TeraBox credentials.

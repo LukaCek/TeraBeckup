@@ -22,3 +22,15 @@ jobs:
         run: docker compose build
       - name: Test backup and restore with local rclone backend
         run: docker compose run --rm -T poc terabackup-local-test
+      - name: Validate and build engine image
+        run: |
+          docker compose -f compose.engine.yaml config --quiet
+          docker compose -f compose.engine.yaml build
+      - name: Engine API Docker integration
+        run: |
+          docker compose -f compose.engine.yaml run --rm -T engine engine-demo-init
+          docker compose -f compose.engine.yaml up -d --no-build
+          docker compose -f compose.engine.yaml run --rm -T engine engine-demo-test
+      - name: Stop isolated CI containers
+        if: always()
+        run: docker compose -f compose.engine.yaml down -v
