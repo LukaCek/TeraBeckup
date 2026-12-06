@@ -186,8 +186,7 @@ func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
 		defer timer.Stop()
 		select{
 		case <-done:
-			// Best-effort cleanup of surviving group members; the repo remains blocked.
-			_ = syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
+			// Do not signal a reaped PID/group; external ownership is checked during recovery.
 		case <-timer.C:
 			_ = syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
 			<-done

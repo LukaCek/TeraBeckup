@@ -13,10 +13,10 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/store"
 )
 
-type cancelWriter struct{bytes.Buffer; cancel context.CancelFunc}
+type cancelWriter struct{buffer bytes.Buffer; cancel context.CancelFunc}
 func(w *cancelWriter)Write(p []byte)(int,error){
-	n,err:=w.Buffer.Write(p)
-	if strings.Contains(w.Buffer.String(),"ready"){w.cancel()}
+	n,err:=w.buffer.Write(p)
+	if strings.Contains(w.buffer.String(),"ready"){w.cancel()}
 	return n,err
 }
 
@@ -30,5 +30,5 @@ func TestGracefulCancel(t *testing.T){
 	ctx,cancel:=context.WithCancel(ctx);defer cancel()
 	w:=&cancelWriter{cancel:cancel}
 	err=m.Run(ctx,job(c,store.Check,1),w)
-	if !errors.Is(err,context.Canceled)||!strings.Contains(w.String(),"graceful"){t.Fatalf("cancel: %v output=%q",err,w.String())}
+	if !errors.Is(err,context.Canceled)||!strings.Contains(w.buffer.String(),"graceful"){t.Fatalf("cancel: %v output=%q",err,w.buffer.String())}
 }
