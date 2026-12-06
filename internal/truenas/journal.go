@@ -34,6 +34,8 @@ func OpenJournal(stateDir string)(*Journal,error){
 	dir:=filepath.Join(abs,"zfs-intents")
 	if err:=os.Mkdir(dir,0700);err!=nil&&!errors.Is(err,os.ErrExist){return nil,err}
 	info,err=os.Lstat(dir);if err!=nil||!info.IsDir()||info.Mode().Perm()&0077!=0{return nil,errors.New("invalid snapshot journal directory")}
+	parent,err:=os.Open(abs);if err!=nil{return nil,err}
+	err=parent.Sync();parent.Close();if err!=nil{return nil,err}
 	return &Journal{dir:dir},nil
 }
 

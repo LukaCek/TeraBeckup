@@ -27,6 +27,7 @@ var (
 	ErrJob = errors.New("invalid repository job")
 	idPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 	folderPattern = regexp.MustCompile("^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$")
+	snapshotNamePattern = regexp.MustCompile("^terabeckup-[1-9][0-9]*-[a-f0-9]{24}$")
 )
 
 type Config struct {
@@ -44,6 +45,7 @@ type Manager struct {
 	rclone string
 	remote bool
 	grace time.Duration
+	snapshotOnly bool
 }
 
 func cleanAbsolute(path string) bool {
@@ -140,6 +142,7 @@ func (m *Manager) arguments(j store.Job) ([]string,error) {
 	case store.Init:
 		return append(args,"init"),nil
 	case store.Backup:
+		if m.snapshotOnly && j.Spec.Source!=m.config.SourceRoots[0]{return nil,ErrUnsafePath}
 		approved:=false
 		for _,root:=range m.config.SourceRoots{if contains(root,j.Spec.Source){approved=true;break}}
 		if !approved{return nil,ErrUnsafePath}
@@ -161,14 +164,44 @@ func (m *Manager) arguments(j store.Job) ([]string,error) {
 // Run signals Restic first so it can release its remote lock. After the
 // grace period, it kills the process group. Canceled operations stay uncertain.
 func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
+	if m.snapshotOnly&&j.Spec.Kind==store.Backup{return errors.New("live backup forbidden for snapshot-only repository")}
+	return m.run(ctx,j,output,"")
+}
+
+// EnableSnapshotOnly is called only at startup by trusted configuration. Once
+// enabled, this manager cannot back up a live filesystem through Run.
+func(m *Manager)EnableSnapshotOnly(source string)error{
+	if len(m.config.SourceRoots)!=1||m.config.SourceRoots[0]!=source{return ErrConfig}
+	m.snapshotOnly=true
+	return nil
+}
+
+// RunSnapshot is internal to the trusted snapshot runner; that runner must
+// attest the actual read-only ZFS mount identity before invoking this method.
+func(m *Manager)RunSnapshot(ctx context.Context,j store.Job,path string,output io.Writer)error{
+	if !m.snapshotOnly||j.Spec.Kind!=store.Backup||j.Spec.Source!=m.config.SourceRoots[0]||filepath.Dir(path)!=filepath.Join(j.Spec.Source,".zfs","snapshot")||!snapshotNamePattern.MatchString(filepath.Base(path)){return ErrUnsafePath}
+	if err:=existingDir(path);err!=nil{return err}
+	return m.run(ctx,j,output,path)
+}
+
+func(m *Manager)run(ctx context.Context,j store.Job,output io.Writer,snapshotPath string)error{
 	if err:=ctx.Err();err!=nil{return err}
 	args,err:=m.arguments(j)
 	if err!=nil{return err}
+	if snapshotPath!=""{
+		// Relative source tree; use a stable, dataset-specific host identity.
+		// A unique ZFS name must not change the Restic parent grouping.
+		digest:=sha256.Sum256([]byte(j.Spec.Source))
+		host:="terabeckup-"+m.config.ID+"-"+hex.EncodeToString(digest[:16])
+		args=args[:len(args)-len([]string{"backup","--json","--host","host","--tag","tag","--","source"})]
+		args=append(args,"backup","--json","--host",host,"--group-by","host","--tag",fmt.Sprintf("job-%d",j.ID),"--tag","dataset-"+hex.EncodeToString(digest[:16]),"--one-file-system","--exclude",".zfs","--",".")
+	}
 	if j.Spec.Kind==store.Restore{
 		if err:=os.Mkdir(j.Spec.Target,0700);err!=nil{return err}
 	}
 	if output==nil{output=io.Discard}
 	cmd:=exec.Command(m.restic,args...)
+	if snapshotPath!=""{cmd.Dir=snapshotPath}
 	cmd.Env=[]string{"PATH=/usr/local/bin:/usr/bin:/bin","LANG=C.UTF-8","HOME="+filepath.Dir(m.config.PasswordFile)}
 	if m.remote{cmd.Env=append(cmd.Env,"RCLONE_CONFIG="+m.config.RcloneConfig)}
 	cmd.Stdout=output
