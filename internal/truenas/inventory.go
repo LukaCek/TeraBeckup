@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+var guidPattern=regexp.MustCompile("^[0-9]{1,20}$")
 var datasetPattern=regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9][A-Za-z0-9_.:-]*)+$")
 
 type Dataset struct{
@@ -55,7 +56,7 @@ type Selection struct{
 }
 
 func(s Selection)Validate()error{
-	if !regexp.MustCompile("^[0-9]{1,20}$").MatchString(s.PoolGUID)||s.PoolGUID=="0"||!validDataset(s.Dataset)||s.Source!="/mnt/"+s.Dataset||filepath.Clean(s.Source)!=s.Source{return errors.New("invalid dataset selection: use exact /mnt/dataset path")}
+	if !guidPattern.MatchString(s.PoolGUID)||s.PoolGUID=="0"||!validDataset(s.Dataset)||s.Source!="/mnt/"+s.Dataset||filepath.Clean(s.Source)!=s.Source{return errors.New("invalid dataset selection: use exact /mnt/dataset path")}
 	return nil
 }
 

@@ -82,6 +82,7 @@ func TestSnapshotRunnerFailClosed(t *testing.T){
 			if err!=nil||pending!=(scenario!="degraded"){t.Fatal(pending,err)}
 			if scenario=="degraded"&&n.creates!=0{t.Fatal("snapshot created on degraded pool")}
 			if pending{
+				n.unhealthy.Store(false)
 				if err:=r.ReconcileAbsent(ctx,true);!errors.Is(err,ErrPending){t.Fatal(err)}
 				j.Spec.Kind=store.Check;j.Spec.Source=""
 				if err:=r.Run(ctx,j,io.Discard);err==nil{t.Fatal("recovery bypassed journal")}

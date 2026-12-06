@@ -245,9 +245,11 @@ func(m *Manager)ValidateSpec(spec store.Spec)error{
 	_,err:=m.arguments(store.Job{ID:1,State:store.Running,Spec:spec})
 	return err
 }
-func(m *Manager)Binding()store.Binding{
+func(m *Manager)Binding()store.Binding{return BindingForConfig(m.config)}
+
+func BindingForConfig(config Config)store.Binding{
 	// Hash only trusted configuration paths, never secret contents.
-	raw,_:=json.Marshal([]string{m.config.Location,m.config.PasswordFile,m.config.RcloneConfig})
-	fp:=sha256.Sum256(raw);loc:=sha256.Sum256([]byte(m.config.Location))
-	return store.Binding{ID:m.config.ID,Fingerprint:hex.EncodeToString(fp[:]),LocationHash:hex.EncodeToString(loc[:])}
+	raw,_:=json.Marshal([]string{config.Location,config.PasswordFile,config.RcloneConfig})
+	fp:=sha256.Sum256(raw);loc:=sha256.Sum256([]byte(config.Location))
+	return store.Binding{ID:config.ID,Fingerprint:hex.EncodeToString(fp[:]),LocationHash:hex.EncodeToString(loc[:])}
 }

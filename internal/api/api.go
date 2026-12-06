@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -14,9 +15,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
 var tokenPattern=regexp.MustCompile("^[a-zA-Z0-9_-]{32,128}$")
@@ -27,7 +30,7 @@ type Server struct{
 	tokenHash [32]byte
 }
 
-func New(state *store.Store,repos map[string]*repository.Manager,token string)(http.Handler,error){
+func New(state *store.Store,repos map[string]*repository.Manager,token string,nas ...*truenas.Inventory)(http.Handler,error){
 	if !tokenPattern.MatchString(token){return nil,errors.New("API token must be 32-128 URL-safe characters")}
 	s:=&Server{state:state,repos:repos,tokenHash:sha256.Sum256([]byte(token))}
 	mux:=http.NewServeMux()
@@ -41,6 +44,19 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string)(h
 	mux.HandleFunc("PUT /v1/schedules/{id}",s.putSchedule)
 	mux.HandleFunc("GET /v1/blocks",s.blocks)
 	mux.HandleFunc("POST /v1/repositories/{id}/recovery-check",s.recover)
+	if len(nas)>1{return nil,errors.New("only one TrueNAS inventory is supported")}
+	if len(nas)==1&&nas[0]!=nil{
+		inventory:=nas[0]
+		mux.HandleFunc("GET /v1/truenas",func(w http.ResponseWriter,r *http.Request){
+			ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
+			report,err:=inventory.Inspect(ctx);if err!=nil{fail(w,503,"truenas_unavailable");return}
+			respond(w,200,report)
+		})
+		mux.HandleFunc("GET /v1/truenas/pending",func(w http.ResponseWriter,r *http.Request){
+			pending,err:=inventory.Pending();if err!=nil{fail(w,500,"snapshot_journal_error");return}
+			respond(w,200,pending)
+		})
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		w.Header().Set("Cache-Control","no-store")
 		w.Header().Set("X-Content-Type-Options","nosniff")

@@ -18,6 +18,7 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/engine"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 const testToken="0123456789abcdef0123456789abcdef0123456789abcdef"
 type fixture struct{
@@ -107,4 +108,14 @@ func TestAPIResticRoundTrip(t *testing.T){
 	run(store.Spec{Repository:"test",Kind:store.Restore,Snapshot:j.OutputSnapshot,Target:target})
 	got,err:=os.ReadFile(filepath.Join(target,strings.TrimPrefix(f.c.SourceRoots[0],"/"),"test.txt"));if err!=nil||!bytes.Equal(got,want){t.Fatalf("restore: %q %v",got,err)}
 	run(store.Spec{Repository:"test",Kind:store.Check})
+}
+
+func TestTrueNASReadOnlyRoutes(t *testing.T){
+	f:=setup(t,"/usr/bin/restic")
+	h,err:=New(f.s,map[string]*repository.Manager{"test":f.m},testToken,truenas.NewInventory(nil,nil,nil));if err!=nil{t.Fatal(err)}
+	request(t,h,"GET","/v1/truenas/pending","","",401)
+	out:=request(t,h,"GET","/v1/truenas/pending",testToken,"",200)
+	if strings.TrimSpace(string(out))!="[]"{t.Fatal(string(out))}
+	request(t,h,"POST","/v1/truenas/pending",testToken,`{}`,405)
+	request(t,f.h,"GET","/v1/truenas/pending",testToken,"",404)
 }
