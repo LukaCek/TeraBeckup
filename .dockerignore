@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!test.sh
+!local-test.sh
+!engine-demo-init.py
+!engine-demo-test.py

@@ -1,0 +1,23 @@
+# Backup Engine v1
+
+The Phase 1 PoC stays intact. The new Go engine is not yet a backup service. Step 2.1 CI passed. Step 2.2 CI passed, including a real Restic local repository round trip. Step 2.3 CI passed. Step 2.4 CI passed. Step 2.5 introduces the local authenticated service, typed API and end-to-end API tests.
+
+1. Durable state: SQLite schema version 1, validated job specs, FIFO claim, a database-enforced single active job, explicit terminal states, persisted history, local CLI inspection. No credentials in SQLite.
+2. Repository and provider configuration: stable IDs, restricted source and restore roots, private password files, explicit Restic arguments, version-pinned adapter, local integration tests.
+3. Runner and scheduler: one service process with a local OS lock, one operation at a time, persisted scheduling and progress; no automatic deletion.
+4. Recovery: process-group cancellation, wait for children before recording completion, distinguish interrupted jobs, safe stale-lock handling (no automatic force unlock), require a check after uncertain operations.
+5. API: authenticated local API, validated commands, status/history, integration tests and Docker packaging.
+
+Production gates remain: large datasets, auth expiry, fresh-environment restore, hard interruption and interrupted prune, HTTP notice investigation, provider terms and security review, TrueNAS mount/snapshot validation.
+
+The SQLite dependency uses CGO; Linux builds require a C compiler. State must live on a private local persistent volume. Do not copy a live SQLite database without its WAL or use it on a network filesystem. The CLI currently initializes or lists local state only; it cannot start a real backup. The single active row is not a process lock; the future runner must obtain an exclusive OS lock before taking ownership or recovering a running job.
+
+Repository manager constraints: the config is trusted local admin input; paths are canonical and restricted to approved roots, with separate restore destinations and private password/config files. Remote paths are limited to named TeraBox folders. No shell, arbitrary arguments, forced unlock, forget, or destructive prune. Prune jobs only preview changes. Cancellation currently kills the process group and needs further recovery work. Path checks are not a substitute for isolated mounts; source content must be read-only in production.
+
+Step 2.3: schema v2 migrates existing v1 state, persists fixed UTC intervals, advances due times and enqueues atomically, coalesces missed runs and prevents multiple outstanding jobs per schedule. No DST-aware cron yet. An OS advisory lock prevents two service instances sharing the same local state directory. A leftover running job blocks service startup. Progress messages are parsed with bounded memory; raw Restic logs are not persisted. Graceful cancellation, uncertain outcomes and explicit recovery remain step 2.4.
+
+Step 2.4: schema v3 persists cancellation intent and repository blocks. Running cancellation sends SIGINT to Restic first, then escalates to process-group SIGKILL after 10 seconds. Failed, canceled or interrupted execution conservatively blocks that repository (unknown repository is an exception before execution). Other repos may proceed. Abandoned running jobs require offline operator verification of exclusive ownership; after safe external stale-lock handling, explicitly queue a full recovery check. Only a successful recovery check clears the block. The application never force-unlocks and cannot establish external process ownership. Hard process loss and interrupted prune still require real-cloud tests.
+
+Step 2.5: the local service requires a private JSON config and a random bearer token file. Default HTTP bind is loopback only; isolated container network use requires an explicit override. API returns structured job status, schedules, repository blocks and allowed roots, not credentials. The backup summary's full snapshot ID is persisted atomically with success; an ambiguous outcome is blocked. Schema v4 binds logical IDs to a hash of configured location and credential-file paths. It does not attest cloud account identity. Full remote snapshot discovery, actual retention deletion and token refresh are deferred; prune is preview-only. Do not expose this development API publicly or mount real datasets yet.
+
+Docker packaging adds a separate local-only demo volume, non-root service and private loopback port. A Docker CI smoke test exercises the actual HTTP service in addition to the Go API round-trip test. See [API documentation](api.md). The demo does not mount real data or reuse the Phase 1 cloud credentials.

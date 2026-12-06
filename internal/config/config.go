@@ -1,0 +1,57 @@
+// Package config loads administrator-controlled local configuration.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/LukaCek/TeraBeckup/internal/repository"
+)
+
+type Config struct{
+	Version int `json:"version"`
+	TokenFile string `json:"api_token_file"`
+	Repositories []repository.Config `json:"repositories"`
+}
+
+func privateRead(path string,limit int64)([]byte,error){
+	if !filepath.IsAbs(path)||filepath.Clean(path)!=path{return nil,errors.New("file path must be absolute and canonical")}
+	real,err:=filepath.EvalSymlinks(path);if err!=nil{return nil,err}
+	if real!=path{return nil,errors.New("symlink configuration/secret is not allowed")}
+	f,err:=os.Open(path);if err!=nil{return nil,err};defer f.Close()
+	info,err:=f.Stat();if err!=nil{return nil,err}
+	if !info.Mode().IsRegular()||info.Mode().Perm()&0077!=0||info.Size()>limit{return nil,errors.New("configuration/secret must be a private regular file within size limit")}
+	b,err:=io.ReadAll(io.LimitReader(f,limit+1));if err!=nil{return nil,err}
+	if int64(len(b))>limit{return nil,errors.New("file too large")}
+	return b,nil
+}
+func contains(root,path string)bool{
+	rel,err:=filepath.Rel(root,path)
+	return err==nil&&rel!=".."&&!strings.HasPrefix(rel,".."+string(filepath.Separator))
+}
+func overlap(a,b string)bool{return contains(a,b)||contains(b,a)}
+
+func Load(path,stateDir string)(Config,string,error){
+	var c Config
+	abs,err:=filepath.Abs(path);if err!=nil{return c,"",err}
+	state,err:=filepath.Abs(stateDir);if err!=nil{return c,"",err}
+	b,err:=privateRead(abs,1024*1024);if err!=nil{return c,"",err}
+	d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+	if err:=d.Decode(&c);err!=nil{return c,"",errors.New("invalid engine configuration")}
+	if d.Decode(new(any))!=io.EOF||c.Version!=1||len(c.Repositories)==0||len(c.Repositories)>100{return c,"",errors.New("invalid engine configuration")}
+	t,err:=privateRead(c.TokenFile,256);if err!=nil{return c,"",err}
+	seen:=map[string]bool{}
+	for _,r:=range c.Repositories{
+		if seen[r.ID]{return c,"",errors.New("duplicate repository ID")};seen[r.ID]=true
+		for _,root:=range append(append([]string(nil),r.SourceRoots...),r.RestoreRoot){
+			if contains(root,abs)||contains(root,c.TokenFile)||overlap(root,state){return c,"",errors.New("source/restore overlaps private engine state or configuration")}
+		}
+		if filepath.IsAbs(r.Location)&&(overlap(r.Location,state)||contains(r.Location,abs)||contains(r.Location,c.TokenFile)){return c,"",errors.New("repository overlaps private engine state or configuration")}
+	}
+	return c,strings.TrimSpace(string(t)),nil
+}

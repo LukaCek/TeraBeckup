@@ -34,3 +34,23 @@ Environment: GitHub Codespaces, Linux amd64, restic 0.18.0, rclone v1.75.0-DEV, 
 ## Phase 2 requirements / production blockers
 
 Serialize repository operations; use a stable backup identity, explicit state and durable job history; distinguish canceled/failed/successful operations; use at least two connections for prune; do not automatically force-remove locks. Require explicit verification of exclusive ownership before any forced unlock. Retention and deletion must be opt-in and scoped. Protect credentials and recovery password independently of the NAS. Add fresh-environment recovery, hard interruption and interrupted prune tests, large/many-file benchmarks, authentication expiry/reconnect tests, HTTP issue investigation, dependency/license/security review, and TrueNAS integration tests before real data. The adapter is unofficial; provider availability and terms are external dependencies. A TeraBox repository must not be the only copy of important data.
+
+## Backup Engine development
+
+See [Phase 2 design and progress](docs/phase-2.md). The authenticated Go service supports queued Restic operations, schedules, cancellation, progress and conservative recovery gates. It is still experimental. See the isolated local demo below.
+
+
+### Run the Phase 2 Docker demo
+
+Use a healthy development host or Codespaces. The demo has its own persistent volume and local synthetic data; it does not reuse the TeraBox PoC volume.
+
+    docker compose -f compose.engine.yaml build
+    docker compose -f compose.engine.yaml run --rm engine engine-demo-init
+    docker compose -f compose.engine.yaml up -d --no-build
+    docker compose -f compose.engine.yaml run --rm engine engine-demo-test
+
+The last command initializes a local encrypted repository if needed, backs up synthetic data through the HTTP API, restores it, compares bytes and checks the repository. Prune is preview-only. To stop the service without deleting its state:
+
+    docker compose -f compose.engine.yaml stop engine
+
+Do not publish port 8080. Keep Codespaces port visibility private. The service uses HTTP with a bearer token on loopback or the isolated demo Docker network only. Do not mount real datasets or use production TeraBox credentials.
