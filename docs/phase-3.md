@@ -57,3 +57,5 @@ This command requires the local owner lock, no running job, correct configuratio
 6. Confirm native TrueNAS application install/upgrade and image delivery. No production datasets before all earlier Phase 1/2 gates are resolved (unofficial TeraBox adapter, auth expiry, HTTP notices, real retention, security review).
 
 API reference: https://api.truenas.com/v25.10/ and https://www.truenas.com/docs/scale/25.10/api/ .
+
+The GitHub-hosted simulator test also exercises the real engine, SQLite, TLS mock API, Restic, two backups and restores, plus cleanup: the mock changes live files immediately after creating each synthetic snapshot directory. The test must restore the pre-change bytes. It runs only with TRUENAS_SIM_ROOT=/mnt/terabeckup-ci on a dedicated ephemeral CI runner. Its mount verification is intentionally simulated; it does not establish real ZFS mount behavior. Pending intent inventory includes records for repositories removed from current configuration.

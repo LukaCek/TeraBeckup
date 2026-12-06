@@ -8,6 +8,7 @@ import(
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -82,4 +83,21 @@ func(j *Journal)clear(expected Intent)error{
 	path,_:=j.path(expected.Repository)
 	if err:=os.Remove(path);err!=nil{return err}
 	return j.sync()
+}
+
+// List includes orphan records even if a repository was removed from config.
+// Unknown/corrupted entries are not silently ignored.
+func(j *Journal)List()([]Intent,error){
+	entries,err:=os.ReadDir(j.dir);if err!=nil{return nil,err}
+	out:=[]Intent{}
+	for _,entry:=range entries{
+		name:=entry.Name()
+		if !strings.HasSuffix(name,".json"){return nil,ErrPending}
+		repo:=strings.TrimSuffix(name,".json")
+		i,ok,err:=j.Pending(repo);if err!=nil{return nil,err}
+		if !ok{continue}
+		out=append(out,i)
+	}
+	sort.Slice(out,func(a,b int)bool{return out[a].Repository<out[b].Repository})
+	return out,nil
 }

@@ -95,15 +95,8 @@ func(i *Inventory)Inspect(ctx context.Context)(Report,error){
 	return report,nil
 }
 func(i *Inventory)Pending()([]Intent,error){
-	out:=[]Intent{}
-	if i.journal==nil{return out,nil}
-	for repo:=range i.selections{
-		v,ok,err:=i.journal.Pending(repo)
-		if err!=nil{return nil,err}
-		if ok{out=append(out,v)}
-	}
-	sort.Slice(out,func(a,b int)bool{return out[a].Repository<out[b].Repository})
-	return out,nil
+	if i.journal==nil{return []Intent{},nil}
+	return i.journal.List()
 }
 
 // ReconcileAbsent must be called with the state owner lock held and no active job.
