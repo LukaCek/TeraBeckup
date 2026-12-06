@@ -1,0 +1,62 @@
+package truenas
+
+import(
+	"context"
+	"errors"
+	"encoding/json"
+)
+
+type Pool struct{
+	Name string `json:"name"`
+	GUID string `json:"guid"`
+	Status string `json:"status"`
+	Healthy *bool `json:"healthy"`
+	Warning *bool `json:"warning"`
+	Size *int64 `json:"size"`
+	Free *int64 `json:"free"`
+	Scan json.RawMessage `json:"scan"`
+	Expand json.RawMessage `json:"expand"`
+}
+
+func(c *Client)Pools(ctx context.Context)([]Pool,error){
+	var out []Pool
+	err:=c.call(ctx,"pool.query",[]any{[]any{},map[string]any{}},&out)
+	if err!=nil{return nil,err}
+	if out==nil{return nil,errors.New("invalid pool inventory")}
+	return out,nil
+}
+
+type Health struct{
+	Pool string `json:"pool"`
+	Allowed bool `json:"allowed"`
+	Reason string `json:"reason"`
+}
+
+func idle(raw json.RawMessage)bool{
+	if string(raw)=="null"{return true}
+	if len(raw)==0{return false}
+	var v struct{State *string `json:"state"`}
+	if json.Unmarshal(raw,&v)!=nil||v.State==nil{return false}
+	switch *v.State{case "NONE","FINISHED","CANCELED":return true;default:return false}
+}
+
+// Fail closed if status/capacity is missing, a scrub/resilver or expansion is
+// active, or pool has a warning. Reserve at least 10% and 1 GiB free.
+func Evaluate(pool string,list []Pool)Health{
+	h:=Health{Pool:pool,Reason:"pool_unknown"}
+	var found *Pool
+	for i:=range list{if list[i].Name==pool{if found!=nil{return h};found=&list[i]}}
+	if found==nil{return h}
+	p:=found
+	if p.Status!="ONLINE"||p.Healthy==nil||!*p.Healthy||p.Warning==nil||*p.Warning{h.Reason="pool_unhealthy";return h}
+	if !idle(p.Scan)||!idle(p.Expand){h.Reason="pool_busy_or_unknown";return h}
+	if p.Size==nil||p.Free==nil||*p.Size<=0||*p.Free<0||*p.Free>*p.Size{h.Reason="capacity_unknown";return h}
+	if *p.Free<1<<30||*p.Free<(*p.Size/10){h.Reason="pool_low_space";return h}
+	h.Allowed=true;h.Reason="ok";return h
+}
+
+func(c *Client)Health(ctx context.Context,pool string)(Health,error){
+	list,err:=c.Pools(ctx)
+	if err!=nil{return Health{Pool:pool,Reason:"api_unavailable"},err}
+	return Evaluate(pool,list),nil
+}
