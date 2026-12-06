@@ -1,6 +1,6 @@
 # Backup Engine v1
 
-The Phase 1 PoC stays intact. The new Go engine is not yet a backup service. Step 2.1 CI passed. Step 2.2 adds a typed Restic manager and local integration tests; scheduling, recovery, and API are not enabled.
+The Phase 1 PoC stays intact. The new Go engine is not yet a backup service. Step 2.1 CI passed. Step 2.2 CI passed, including a real Restic local repository round trip. Step 2.3 adds the scheduler and serial worker library; the service is not exposed via CLI or API yet.
 
 1. Durable state: SQLite schema version 1, validated job specs, FIFO claim, a database-enforced single active job, explicit terminal states, persisted history, local CLI inspection. No credentials in SQLite.
 2. Repository and provider configuration: stable IDs, restricted source and restore roots, private password files, explicit Restic arguments, version-pinned adapter, local integration tests.
@@ -13,3 +13,5 @@ Production gates remain: large datasets, auth expiry, fresh-environment restore,
 The SQLite dependency uses CGO; Linux builds require a C compiler. State must live on a private local persistent volume. Do not copy a live SQLite database without its WAL or use it on a network filesystem. The CLI currently initializes or lists local state only; it cannot start a real backup. The single active row is not a process lock; the future runner must obtain an exclusive OS lock before taking ownership or recovering a running job.
 
 Repository manager constraints: the config is trusted local admin input; paths are canonical and restricted to approved roots, with separate restore destinations and private password/config files. Remote paths are limited to named TeraBox folders. No shell, arbitrary arguments, forced unlock, forget, or destructive prune. Prune jobs only preview changes. Cancellation currently kills the process group and needs further recovery work. Path checks are not a substitute for isolated mounts; source content must be read-only in production.
+
+Step 2.3: schema v2 migrates existing v1 state, persists fixed UTC intervals, advances due times and enqueues atomically, coalesces missed runs and prevents multiple outstanding jobs per schedule. No DST-aware cron yet. An OS advisory lock prevents two service instances sharing the same local state directory. A leftover running job blocks service startup. Progress messages are parsed with bounded memory; raw Restic logs are not persisted. Graceful cancellation, uncertain outcomes and explicit recovery remain step 2.4.

@@ -72,9 +72,11 @@ type Job struct {
 	StartedAt *int64 `json:"started_at_ms,omitempty"`
 	FinishedAt *int64 `json:"finished_at_ms,omitempty"`
 	ResultCode string `json:"result_code,omitempty"`
+	ScheduleID string `json:"schedule_id,omitempty"`
+	Progress Progress `json:"progress"`
 }
 
-type Store struct { db *sql.DB }
+type Store struct { db *sql.DB; dir string }
 
 const schema = `
 CREATE TABLE jobs (
@@ -117,7 +119,7 @@ func Open(dir string) (*Store, error) {
 	db, err := sql.Open("sqlite3", u.String())
 	if err != nil { return nil, err }
 	db.SetMaxOpenConns(1)
-	s := &Store{db:db}
+	s := &Store{db:db,dir:abs}
 	if err := s.migrate(); err != nil { db.Close(); return nil, err }
 	return s,nil
 }
@@ -135,19 +137,22 @@ func (s *Store) migrate() error {
 	switch version {
 	case 0:
 		if _,err := tx.ExecContext(ctx,schema); err != nil { return err }
+	fallthrough
 	case 1:
+		if _,err := tx.ExecContext(ctx,schema2); err != nil { return err }
+	case 2:
 	default: return fmt.Errorf("unsupported schema version %d",version)
 	}
 	return tx.Commit()
 }
 
-const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code"
+const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code,schedule_id,progress_fraction,bytes_done,total_bytes"
 
 type scanner interface { Scan(...any) error }
 
 func scan(row scanner) (Job,error) {
 	var j Job
-	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode)
+	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode,&j.ScheduleID,&j.Progress.Fraction,&j.Progress.BytesDone,&j.Progress.TotalBytes)
 	return j,err
 }
 
