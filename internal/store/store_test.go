@@ -26,7 +26,9 @@ func TestLifecycleAndDurability(t *testing.T) {
 	ctx:=context.Background()
 	dir:=filepath.Join(t.TempDir(),"state")
 	s:=openTest(t,dir)
-	a,b,c:=enqueue(t,s),enqueue(t,s),enqueue(t,s)
+	a:=enqueue(t,s)
+	b,err:=s.Enqueue(ctx,Spec{Repository:"other",Kind:Check});if err!=nil{t.Fatal(err)}
+	c:=enqueue(t,s)
 	if err:=s.CancelQueued(ctx,c.ID); err!=nil {t.Fatal(err)}
 	j,ok,err:=s.Claim(ctx);if err!=nil||!ok||j.ID!=a.ID||j.StartedAt==nil {t.Fatalf("claim: %+v %v %v",j,ok,err)}
 	if _,ok,err:=s.Claim(ctx); err!=nil||ok {t.Fatalf("second claim: %v %v",ok,err)}

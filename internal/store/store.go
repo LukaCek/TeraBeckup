@@ -74,6 +74,8 @@ type Job struct {
 	ResultCode string `json:"result_code,omitempty"`
 	ScheduleID string `json:"schedule_id,omitempty"`
 	Progress Progress `json:"progress"`
+	CancelRequested bool `json:"cancel_requested"`
+	RecoveryCheck bool `json:"recovery_check"`
 }
 
 type Store struct { db *sql.DB; dir string }
@@ -140,19 +142,22 @@ func (s *Store) migrate() error {
 	fallthrough
 	case 1:
 		if _,err := tx.ExecContext(ctx,schema2); err != nil { return err }
+	fallthrough
 	case 2:
+		if _,err := tx.ExecContext(ctx,schema3); err != nil { return err }
+	case 3:
 	default: return fmt.Errorf("unsupported schema version %d",version)
 	}
 	return tx.Commit()
 }
 
-const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code,schedule_id,progress_fraction,bytes_done,total_bytes"
+const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code,schedule_id,progress_fraction,bytes_done,total_bytes,cancel_requested,recovery_check"
 
 type scanner interface { Scan(...any) error }
 
 func scan(row scanner) (Job,error) {
 	var j Job
-	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode,&j.ScheduleID,&j.Progress.Fraction,&j.Progress.BytesDone,&j.Progress.TotalBytes)
+	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode,&j.ScheduleID,&j.Progress.Fraction,&j.Progress.BytesDone,&j.Progress.TotalBytes,&j.CancelRequested,&j.RecoveryCheck)
 	return j,err
 }
 
@@ -169,7 +174,7 @@ func (s *Store) Get(ctx context.Context,id int64) (Job,error) {
 // Claim atomically claims the oldest queued job if no job is running.
 // The partial unique index independently enforces the single-active-job invariant.
 func (s *Store) Claim(ctx context.Context) (Job,bool,error) {
-	j,err := scan(s.db.QueryRowContext(ctx,`UPDATE jobs SET state='running',started_at=? WHERE id=(SELECT id FROM jobs WHERE state='queued' ORDER BY id LIMIT 1) AND state='queued' AND NOT EXISTS(SELECT 1 FROM jobs WHERE state='running') RETURNING `+columns,time.Now().UTC().UnixMilli()))
+	j,err := scan(s.db.QueryRowContext(ctx,`UPDATE jobs SET state='running',started_at=? WHERE id=(SELECT q.id FROM jobs q WHERE q.state='queued' AND (q.recovery_check=1 OR NOT EXISTS(SELECT 1 FROM repository_blocks b WHERE b.repository=q.repository)) ORDER BY q.id LIMIT 1) AND state='queued' AND NOT EXISTS(SELECT 1 FROM jobs WHERE state='running') RETURNING `+columns,time.Now().UTC().UnixMilli()))
 	if errors.Is(err,sql.ErrNoRows) { return Job{},false,nil }
 	return j,err==nil,err
 }
@@ -178,7 +183,23 @@ func (s *Store) Claim(ctx context.Context) (Job,bool,error) {
 func (s *Store) Finish(ctx context.Context,id int64,state State,code string) error {
 	switch state { case Succeeded,Failed,Canceled,Interrupted: default: return ErrInvalid }
 	if code != "" && !keyPattern.MatchString(code) { return ErrInvalid }
-	return changed(s.db.ExecContext(ctx,"UPDATE jobs SET state=?,finished_at=?,result_code=? WHERE id=? AND state='running'",state,time.Now().UTC().UnixMilli(),code,id))
+	tx,err:=s.db.BeginTx(ctx,nil)
+	if err!=nil{return err}
+	defer tx.Rollback()
+	var repo string
+	var recovery bool
+	err=tx.QueryRowContext(ctx,"SELECT repository,recovery_check FROM jobs WHERE id=? AND state='running'",id).Scan(&repo,&recovery)
+	if errors.Is(err,sql.ErrNoRows){return ErrTransition}
+	if err!=nil{return err}
+	now:=time.Now().UTC().UnixMilli()
+	if err:=changed(tx.ExecContext(ctx,"UPDATE jobs SET state=?,finished_at=?,result_code=? WHERE id=? AND state='running'",state,now,code,id));err!=nil{return err}
+	if recovery&&state==Succeeded{
+		if _,err:=tx.ExecContext(ctx,"DELETE FROM repository_blocks WHERE repository=?",repo);err!=nil{return err}
+	}else if state!=Succeeded&&(code!="unknown_repository"||recovery){
+		if _,err:=tx.ExecContext(ctx,`INSERT INTO repository_blocks(repository,job_id,reason,since_ms) VALUES(?,?,?,?)
+ON CONFLICT(repository) DO UPDATE SET job_id=excluded.job_id,reason=excluded.reason,since_ms=excluded.since_ms`,repo,id,code,now);err!=nil{return err}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) CancelQueued(ctx context.Context,id int64) error {

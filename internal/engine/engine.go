@@ -54,9 +54,15 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	state,code:=store.Failed,"unknown_repository"
 	if r:=e.runners[j.Spec.Repository];r!=nil{
 		p:=&progressWriter{state:e.state,id:j.ID}
-		err:=r.Run(ctx,j,p)
+		runCtx,stop:=context.WithCancel(ctx)
+		watchDone:=make(chan struct{})
+		go e.watchCancel(runCtx,j.ID,stop,watchDone)
+		err:=r.Run(runCtx,j,p)
+		requested:=runCtx.Err()!=nil
+		stop();<-watchDone
 		switch{
 		case ctx.Err()!=nil:state,code=store.Interrupted,"service_stopped"
+		case requested:state,code=store.Canceled,"cancel_requested"
 		case err!=nil:state,code=store.Failed,"restic_failed"
 		default:
 			state,code=store.Succeeded,"ok"
@@ -68,4 +74,26 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	save,cancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer cancel()
 	return e.state.Finish(save,j.ID,state,code)
+}
+
+func(e *Engine)watchCancel(ctx context.Context,id int64,stop context.CancelFunc,done chan<-struct{}){
+	defer close(done)
+	ticker:=time.NewTicker(100*time.Millisecond)
+	defer ticker.Stop()
+	for{
+		if ctx.Err()!=nil{return}
+		j,err:=e.state.Get(ctx,id)
+		if err==nil&&j.CancelRequested{stop();return}
+		select{case <-ctx.Done():return;case <-ticker.C:}
+	}
+}
+
+// RecoverOffline requires an explicit operator check for external processes.
+// It never removes remote locks or resumes a backup.
+func RecoverOffline(ctx context.Context,s *store.Store,id int64,confirmed bool)error{
+	if !confirmed{return errors.New("operator must verify all previous processes are stopped")}
+	owner,err:=s.AcquireOwner();if err!=nil{return err};defer owner.Close()
+	j,ok,err:=s.Active(ctx);if err!=nil{return err}
+	if !ok||j.ID!=id{return store.ErrTransition}
+	return s.Finish(ctx,id,store.Interrupted,"operator_confirmed_process_gone")
 }

@@ -40,6 +40,7 @@ type Manager struct {
 	restic string
 	rclone string
 	remote bool
+	grace time.Duration
 }
 
 func cleanAbsolute(path string) bool {
@@ -108,7 +109,7 @@ func New(config Config,restic,rclone string) (*Manager,error) {
 		if err:=existingDir(root);err!=nil{return nil,err}
 		if overlaps(root,config.RestoreRoot)||contains(root,config.PasswordFile)||(remote&&contains(root,config.RcloneConfig))||(!remote&&overlaps(root,config.Location)){return nil,ErrConfig}
 	}
-	return &Manager{config:config,restic:restic,rclone:rclone,remote:remote},nil
+	return &Manager{config:config,restic:restic,rclone:rclone,remote:remote,grace:10*time.Second},nil
 }
 
 func (m *Manager) ID() string { return m.config.ID }
@@ -154,9 +155,8 @@ func (m *Manager) arguments(j store.Job) ([]string,error) {
 	}
 }
 
-// Run uses a fixed executable and a minimal environment. Cancellation kills
-// the process group in this development step; graceful cancellation and crash
-// reconciliation must be implemented before enabling scheduled/live operations.
+// Run signals Restic first so it can release its remote lock. After the
+// grace period, it kills the process group. Canceled operations stay uncertain.
 func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
 	if err:=ctx.Err();err!=nil{return err}
 	args,err:=m.arguments(j)
@@ -165,19 +165,33 @@ func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
 		if err:=os.Mkdir(j.Spec.Target,0700);err!=nil{return err}
 	}
 	if output==nil{output=io.Discard}
-	cmd:=exec.CommandContext(ctx,m.restic,args...)
+	cmd:=exec.Command(m.restic,args...)
 	cmd.Env=[]string{"PATH=/usr/local/bin:/usr/bin:/bin","LANG=C.UTF-8","HOME="+filepath.Dir(m.config.PasswordFile)}
 	if m.remote{cmd.Env=append(cmd.Env,"RCLONE_CONFIG="+m.config.RcloneConfig)}
 	cmd.Stdout=output
 	cmd.Stderr=output
 	cmd.SysProcAttr=&syscall.SysProcAttr{Setpgid:true}
-	cmd.Cancel=func()error{
-		err:=syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
-		if errors.Is(err,syscall.ESRCH){return os.ErrProcessDone}
-		return err
-	}
 	cmd.WaitDelay=5*time.Second
-	err=cmd.Run()
-	if ctx.Err()!=nil{return ctx.Err()}
-	return err
+	if err:=ctx.Err();err!=nil{return err}
+	if err:=cmd.Start();err!=nil{return err}
+	done:=make(chan error,1)
+	go func(){done<-cmd.Wait()}()
+	select{
+	case err:=<-done:
+		if ctx.Err()!=nil{return ctx.Err()}
+		return err
+	case <-ctx.Done():
+		_ = cmd.Process.Signal(os.Interrupt)
+		timer:=time.NewTimer(m.grace)
+		defer timer.Stop()
+		select{
+		case <-done:
+			// Best-effort cleanup of surviving group members; the repo remains blocked.
+			_ = syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
+		case <-timer.C:
+			_ = syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
+			<-done
+		}
+		return ctx.Err()
+	}
 }
