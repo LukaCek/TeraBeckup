@@ -1,0 +1,14 @@
+services:
+  poc:
+    build:
+      context: .
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - poc-data:/work
+    stdin_open: true
+    tty: true
+volumes:
+  poc-data:
