@@ -76,6 +76,7 @@ type Job struct {
 	Progress Progress `json:"progress"`
 	CancelRequested bool `json:"cancel_requested"`
 	RecoveryCheck bool `json:"recovery_check"`
+	OutputSnapshot string `json:"snapshot_id,omitempty"`
 }
 
 type Store struct { db *sql.DB; dir string }
@@ -145,19 +146,22 @@ func (s *Store) migrate() error {
 	fallthrough
 	case 2:
 		if _,err := tx.ExecContext(ctx,schema3); err != nil { return err }
+	fallthrough
 	case 3:
+		if _,err := tx.ExecContext(ctx,schema4); err != nil { return err }
+	case 4:
 	default: return fmt.Errorf("unsupported schema version %d",version)
 	}
 	return tx.Commit()
 }
 
-const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code,schedule_id,progress_fraction,bytes_done,total_bytes,cancel_requested,recovery_check"
+const columns = "id,repository,kind,source,target,snapshot,state,created_at,started_at,finished_at,result_code,schedule_id,progress_fraction,bytes_done,total_bytes,cancel_requested,recovery_check,output_snapshot"
 
 type scanner interface { Scan(...any) error }
 
 func scan(row scanner) (Job,error) {
 	var j Job
-	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode,&j.ScheduleID,&j.Progress.Fraction,&j.Progress.BytesDone,&j.Progress.TotalBytes,&j.CancelRequested,&j.RecoveryCheck)
+	err := row.Scan(&j.ID,&j.Spec.Repository,&j.Spec.Kind,&j.Spec.Source,&j.Spec.Target,&j.Spec.Snapshot,&j.State,&j.CreatedAt,&j.StartedAt,&j.FinishedAt,&j.ResultCode,&j.ScheduleID,&j.Progress.Fraction,&j.Progress.BytesDone,&j.Progress.TotalBytes,&j.CancelRequested,&j.RecoveryCheck,&j.OutputSnapshot)
 	return j,err
 }
 
@@ -181,18 +185,26 @@ func (s *Store) Claim(ctx context.Context) (Job,bool,error) {
 
 // Finish only accepts terminal outcomes and cannot overwrite a previous result.
 func (s *Store) Finish(ctx context.Context,id int64,state State,code string) error {
+	return s.FinishWithSnapshot(ctx,id,state,code,"")
+}
+
+func ValidSnapshot(id string)bool{return snapshotPattern.MatchString(id)}
+
+func (s *Store) FinishWithSnapshot(ctx context.Context,id int64,state State,code,snapshot string) error {
 	switch state { case Succeeded,Failed,Canceled,Interrupted: default: return ErrInvalid }
 	if code != "" && !keyPattern.MatchString(code) { return ErrInvalid }
 	tx,err:=s.db.BeginTx(ctx,nil)
 	if err!=nil{return err}
 	defer tx.Rollback()
 	var repo string
+	var kind Kind
 	var recovery bool
-	err=tx.QueryRowContext(ctx,"SELECT repository,recovery_check FROM jobs WHERE id=? AND state='running'",id).Scan(&repo,&recovery)
+	err=tx.QueryRowContext(ctx,"SELECT repository,kind,recovery_check FROM jobs WHERE id=? AND state='running'",id).Scan(&repo,&kind,&recovery)
 	if errors.Is(err,sql.ErrNoRows){return ErrTransition}
 	if err!=nil{return err}
+	if snapshot!=""&&(!ValidSnapshot(snapshot)||state!=Succeeded||kind!=Backup){return ErrInvalid}
 	now:=time.Now().UTC().UnixMilli()
-	if err:=changed(tx.ExecContext(ctx,"UPDATE jobs SET state=?,finished_at=?,result_code=? WHERE id=? AND state='running'",state,now,code,id));err!=nil{return err}
+	if err:=changed(tx.ExecContext(ctx,"UPDATE jobs SET state=?,finished_at=?,result_code=?,output_snapshot=?,progress_fraction=CASE WHEN ?='succeeded' AND kind='backup' THEN 1 ELSE progress_fraction END WHERE id=? AND state='running'",state,now,code,snapshot,state,id));err!=nil{return err}
 	if recovery&&state==Succeeded{
 		if _,err:=tx.ExecContext(ctx,"DELETE FROM repository_blocks WHERE repository=?",repo);err!=nil{return err}
 	}else if state!=Succeeded&&(code!="unknown_repository"||recovery){

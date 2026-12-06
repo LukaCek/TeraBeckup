@@ -4,6 +4,9 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -193,4 +196,25 @@ func (m *Manager) Run(ctx context.Context,j store.Job,output io.Writer) error {
 		}
 		return ctx.Err()
 	}
+}
+
+type Info struct{
+	ID string `json:"id"`
+	Backend string `json:"backend"`
+	SourceRoots []string `json:"source_roots"`
+	RestoreRoot string `json:"restore_root"`
+}
+func(m *Manager)Info()Info{
+	backend:="local";if m.remote{backend="terabox"}
+	return Info{ID:m.config.ID,Backend:backend,SourceRoots:append([]string(nil),m.config.SourceRoots...),RestoreRoot:m.config.RestoreRoot}
+}
+func(m *Manager)ValidateSpec(spec store.Spec)error{
+	_,err:=m.arguments(store.Job{ID:1,State:store.Running,Spec:spec})
+	return err
+}
+func(m *Manager)Binding()store.Binding{
+	// Hash only trusted configuration paths, never secret contents.
+	raw,_:=json.Marshal([]string{m.config.Location,m.config.PasswordFile,m.config.RcloneConfig})
+	fp:=sha256.Sum256(raw);loc:=sha256.Sum256([]byte(m.config.Location))
+	return store.Binding{ID:m.config.ID,Fingerprint:hex.EncodeToString(fp[:]),LocationHash:hex.EncodeToString(loc[:])}
 }

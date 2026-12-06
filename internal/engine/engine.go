@@ -30,11 +30,15 @@ func New(state *store.Store,runners map[string]Runner)*Engine{
 // Serve is intentionally single-worker. It will not take over a job left
 // running by another process; this requires an explicit recovery workflow.
 func(e *Engine)Serve(ctx context.Context,poll time.Duration)error{
+	return e.ServeReady(ctx,poll,nil)
+}
+func(e *Engine)ServeReady(ctx context.Context,poll time.Duration,ready chan<-struct{})error{
 	if poll<=0{return errors.New("poll interval must be positive")}
 	owner,err:=e.state.AcquireOwner()
 	if err!=nil{return err}
 	defer owner.Close()
 	if _,active,err:=e.state.Active(ctx);err!=nil{return err}else if active{return ErrUnresolvedJob}
+	if ready!=nil{close(ready)}
 	ticker:=time.NewTicker(poll)
 	defer ticker.Stop()
 	for{
@@ -52,6 +56,7 @@ func(e *Engine)Serve(ctx context.Context,poll time.Duration)error{
 
 func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	state,code:=store.Failed,"unknown_repository"
+	snapshot:=""
 	if r:=e.runners[j.Spec.Repository];r!=nil{
 		p:=&progressWriter{state:e.state,id:j.ID}
 		runCtx,stop:=context.WithCancel(ctx)
@@ -67,13 +72,16 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 		default:
 			state,code=store.Succeeded,"ok"
 			if j.Spec.Kind==store.Prune{code="dry_run"}
+			if j.Spec.Kind==store.Backup{
+				if store.ValidSnapshot(p.snapshot){snapshot=p.snapshot}else{state,code=store.Interrupted,"snapshot_id_unconfirmed"}
+			}
 		}
 	}
 	// The service context may have been canceled. The terminal write must
 	// still have a bounded independent context.
 	save,cancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer cancel()
-	return e.state.Finish(save,j.ID,state,code)
+	return e.state.FinishWithSnapshot(save,j.ID,state,code,snapshot)
 }
 
 func(e *Engine)watchCancel(ctx context.Context,id int64,stop context.CancelFunc,done chan<-struct{}){

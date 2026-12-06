@@ -16,6 +16,7 @@ type progressWriter struct{
 	id int64
 	pending []byte
 	drop bool
+	snapshot string
 }
 const maxLine=64*1024
 
@@ -39,11 +40,14 @@ func(p *progressWriter)Write(b []byte)(int,error){
 func(p *progressWriter)parse(line []byte){
 	var status struct{
 		Type string `json:"message_type"`
+		Snapshot string `json:"snapshot_id"`
 		Fraction float64 `json:"percent_done"`
 		BytesDone int64 `json:"bytes_done"`
 		TotalBytes int64 `json:"total_bytes"`
 	}
-	if json.Unmarshal(line,&status)!=nil||status.Type!="status"{return}
+	if json.Unmarshal(line,&status)!=nil{return}
+	if status.Type=="summary"&&store.ValidSnapshot(status.Snapshot){p.snapshot=status.Snapshot;return}
+	if status.Type!="status"{return}
 	ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second)
 	defer cancel()
 	// Progress is best-effort; execution outcome remains authoritative.
