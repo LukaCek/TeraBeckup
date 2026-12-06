@@ -34,3 +34,7 @@ Environment: GitHub Codespaces, Linux amd64, restic 0.18.0, rclone v1.75.0-DEV, 
 ## Phase 2 requirements / production blockers
 
 Serialize repository operations; use a stable backup identity, explicit state and durable job history; distinguish canceled/failed/successful operations; use at least two connections for prune; do not automatically force-remove locks. Require explicit verification of exclusive ownership before any forced unlock. Retention and deletion must be opt-in and scoped. Protect credentials and recovery password independently of the NAS. Add fresh-environment recovery, hard interruption and interrupted prune tests, large/many-file benchmarks, authentication expiry/reconnect tests, HTTP issue investigation, dependency/license/security review, and TrueNAS integration tests before real data. The adapter is unofficial; provider availability and terms are external dependencies. A TeraBox repository must not be the only copy of important data.
+
+## Backup Engine development
+
+See [Phase 2 design and progress](docs/phase-2.md). Local state inspection: `go run ./cmd/terabeckup -state-dir ./engine-state init-state` and `go run ./cmd/terabeckup -state-dir ./engine-state jobs`. No live cloud operations are enabled in step 2.1.

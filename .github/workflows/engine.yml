@@ -1,0 +1,29 @@
+name: Backup Engine
+on:
+  push:
+    branches: [main, "phase-2/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - run: go build -o /tmp/terabeckup ./cmd/terabeckup
+      - name: Smoke test local state
+        run: |
+          /tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" init-state
+          test "$(/tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" jobs)" = '[]'

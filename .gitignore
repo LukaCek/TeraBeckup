@@ -3,3 +3,8 @@ rclone.conf
 .env
 work/
 poc-data/
+
+engine-state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
