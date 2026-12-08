@@ -16,6 +16,7 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/api"
 	"github.com/LukaCek/TeraBeckup/internal/config"
 	"github.com/LukaCek/TeraBeckup/internal/engine"
+	"github.com/LukaCek/TeraBeckup/internal/enrollment"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
 	"github.com/LukaCek/TeraBeckup/internal/truenas"
@@ -25,6 +26,7 @@ func run(ctx context.Context,args []string)error{
 	flags:=flag.NewFlagSet("terabeckup",flag.ContinueOnError)
 	dir:=flags.String("state-dir","./engine-state","private local state directory")
 	cfg:=flags.String("config","","private engine configuration JSON")
+	enableEnrollment:=flags.Bool("enable-enrollment",false,"allow staging a new TeraBox login without changing configured repositories")
 	nasConfig:=flags.String("nas-config","","private TrueNAS connection JSON for read-only discovery")
 	repoID:=flags.String("repository","","repository ID for offline snapshot reconciliation")
 	listen:=flags.String("listen","127.0.0.1:8080","local HTTP address")
@@ -104,6 +106,10 @@ func run(ctx context.Context,args []string)error{
 		}
 		if err:=s.BindRepositories(ctx,bindings);err!=nil{return err}
 		handler,err:=api.New(s,managers,token,inventory);if err!=nil{return err}
+		if *enableEnrollment{
+			m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
+			handler=api.WithEnrollment(ctx,handler,m,token)
+		}
 		return serve(ctx,*listen,engine.New(s,runners),handler)
 	}
 	return errors.New("unknown command")

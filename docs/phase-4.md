@@ -9,3 +9,7 @@ A stacked development branch based on Phase 3 (which still requires physical Tru
 - Node syntax check and Go HTTP regression tests. Interactive browser validation is still required.
 - Existing development transport remains private HTTP; do not expose publicly. For production remote browser access, require HTTPS and review authentication/authorization. API token file remains an administrator-provisioned secret.
 - Next: configuration/login wizard, explicit approved dataset selections and job controls, schedule editing, full snapshot inventory/restore, error handling and browser integration tests. Physical TrueNAS installation remains a separate release gate.
+
+## Step 4.2 (initial enrollment)
+
+Opt-in service flag -enable-enrollment stages a new account via the pinned upstream helper. The private QR is delivered only through the authenticated API; the browser clears it when locked or expired. No existing configuration is overwritten. A verified credential is published without overwrite under the private state directory at enrollment/terabox-enrolled.conf. It is not automatically adopted: the administrator must stop the service and configure a fresh repository/account offline. Do not use this as a token renewal or account migration feature. The upstream helper is unofficial. Mock process tests do not establish live web QR compatibility, and the complete first-run configuration wizard is not yet implemented. Use private HTTPS for remote browser access. Never share QR images or secret files.

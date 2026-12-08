@@ -16,10 +16,10 @@ function table(id,headers,rows,empty){
  for(const row of rows){const tr=body.insertRow();for(const v of row){const cell=tr.insertCell();if(v instanceof Node)cell.append(v);else cell.textContent=String(v??"—");}}
  wrap.append(t);target.append(wrap);
 }
-async function request(path,secret=token){
+async function request(path,secret=token,method="GET"){
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
  try{
-  const res=await fetch(path,{headers:{Authorization:"Bearer "+secret},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+  const res=await fetch(path,{method,headers:{Authorization:"Bearer "+secret},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
   if(!res.ok){const e=new Error(res.status===401?"Invalid or expired API token.":"Request failed (HTTP "+res.status+").");e.status=res.status;throw e;}
   return await res.json();
  }finally{clearTimeout(timeout);}
@@ -35,7 +35,7 @@ function renderJobs(id,jobs){
  table(id,["ID","Repository","Operation","State","Progress","Created","Result"],jobs.map(j=>[j.id,j.spec.repository,j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),j.result_code||"—"]),"No jobs to display.");
 }
 function lock(message=""){
- generation++;token="";refreshing=false;clearInterval(timer);timer=null;
+ generation++;token="";refreshing=false;clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
  $("app").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("token").value="";
  put("connection","Disconnected");put("login-error",message);put("notice","");
  for(const id of ["active-jobs","jobs","repositories","blocks","schedules","nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();
@@ -82,3 +82,26 @@ for(const button of document.querySelectorAll("nav button"))button.addEventListe
  for(const b of document.querySelectorAll("nav button")){b.removeAttribute("aria-current");$("view-"+b.dataset.view).hidden=true;}
  button.setAttribute("aria-current","page");$("view-"+button.dataset.view).hidden=false;
 });
+
+let enrollTimer=null,enrollBusy=false;
+function clearQR(){const img=$("enroll-qr");img.hidden=true;img.removeAttribute("src");}
+async function enrollment(action=""){
+ if(!token||enrollBusy)return;
+ const seq=generation;enrollBusy=true;
+ try{
+  const result=await request("/v1/enrollment"+(action?"/"+action:""),token,action?"POST":"GET");
+  if(seq!==generation)return;
+  const active=["starting","scan","verifying","canceling"].includes(result.state);
+  $("enroll-start").disabled=active||result.state==="staged";$("enroll-cancel").disabled=!active;
+  put("enroll-status",result.state==="staged"?"Login verified and staged. Existing account unchanged.":result.state==="scan"?"Scan and confirm in your TeraBox app.":result.state);
+  if(result.state==="scan"&&/^[A-Za-z0-9+/=]+$/.test(result.qr_png||"")&&result.qr_png.length<350000){
+   const img=$("enroll-qr");img.src="data:image/png;base64,"+result.qr_png;img.hidden=false;
+  }else clearQR();
+  clearInterval(enrollTimer);enrollTimer=active?setInterval(()=>enrollment(),2500):null;
+ }catch(e){if(seq===generation){clearQR();clearInterval(enrollTimer);enrollTimer=null;$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;if(e.status===401)lock(e.message);else put("enroll-status",e.status===404?"QR enrollment is disabled in service configuration.":e.message);}}
+ finally{enrollBusy=false;}
+}
+$("enroll-start").addEventListener("click",()=>enrollment("start"));
+$("enroll-cancel").addEventListener("click",()=>enrollment("cancel"));
+$("enroll-refresh").addEventListener("click",()=>enrollment());
+document.querySelector('[data-view="setup"]').addEventListener("click",()=>enrollment());

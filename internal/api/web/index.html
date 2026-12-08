@@ -19,7 +19,7 @@
 </section>
 <section id="app" hidden>
 <div class="intro"><div><p class="eyebrow">BACKUP MANAGEMENT</p><h1>Overview</h1><p>Monitor backup activity, repositories and storage health.</p></div><button id="refresh">Refresh</button></div>
-<nav aria-label="Dashboard sections"><button data-view="overview" aria-current="page">Overview</button><button data-view="jobs">Jobs</button><button data-view="storage">Storage</button><button data-view="schedules">Schedules</button></nav>
+<nav aria-label="Dashboard sections"><button data-view="overview" aria-current="page">Overview</button><button data-view="jobs">Jobs</button><button data-view="storage">Storage</button><button data-view="schedules">Schedules</button><button data-view="setup">Setup</button></nav>
 <p id="notice" role="status"></p>
 <section id="view-overview">
 <div class="metrics"><article class="panel"><p>Repositories</p><strong id="repo-count">—</strong><small>Configured destinations</small></article><article class="panel"><p>Running jobs</p><strong id="running-count">—</strong><small>One active worker</small></article><article class="panel"><p>Queued jobs</p><strong id="queued-count">—</strong><small>Recent job history</small></article><article class="panel"><p>Recovery blocks</p><strong id="block-count">—</strong><small>Repositories requiring attention</small></article></div>
@@ -29,6 +29,7 @@
 <section id="view-jobs" hidden><article class="panel"><h2>Job history</h2><p class="muted">Up to 100 most recent jobs. Progress refreshes every five seconds.</p><div id="jobs"></div></article></section>
 <section id="view-storage" hidden><article class="panel"><h2>Repositories</h2><div id="repositories"></div></article><article class="panel"><h2>Recovery blocks</h2><div id="blocks"></div></article><article class="panel"><h2>TrueNAS storage</h2><p id="nas-status">Not loaded.</p><button id="nas-refresh">Inspect TrueNAS</button><div id="nas-pools"></div><div id="nas-datasets"></div><div id="nas-pending"></div></article></section>
 <section id="view-schedules" hidden><article class="panel"><h2>Schedules</h2><div id="schedules"></div></article></section>
+<section id="view-setup" hidden><article class="panel"><h2>Connect TeraBox</h2><p>Stage a new login by scanning a private QR code in the official TeraBox app. Existing repositories and accounts will not change.</p><p id="enroll-status" role="status">Not checked.</p><button id="enroll-start" disabled>Start QR login</button> <button id="enroll-cancel" disabled>Cancel</button> <button id="enroll-refresh">Check status</button><p><img id="enroll-qr" hidden width="240" height="240" alt="Private TeraBox login QR code"></p><p class="muted">After verification, an administrator must configure the staged account offline. Do not share this QR code or the credential file.</p></article></section>
 </section>
 </main>
 <footer> TeraBeckup · Private development console · Read-only dashboard </footer>
