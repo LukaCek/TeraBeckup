@@ -42,7 +42,7 @@ func backupCoverage(ctx context.Context, state *store.Store, report truenas.Repo
 			sel := selections[row.Repository]
 			p, ok := pools[d.Pool]
 			switch {
-			case !report.Supported || !ok || !d.Eligible() || p.GUID != sel.PoolGUID || d.Mountpoint == nil || *d.Mountpoint != sel.Source:
+			case !report.Supported || !ok || !d.Dataset.Eligible() || p.GUID != sel.PoolGUID || d.Mountpoint == nil || *d.Mountpoint != sel.Source:
 				row.Status = "selected_unavailable"
 			case !p.Health.Allowed:
 				row.Status = "selected_blocked"
@@ -62,7 +62,7 @@ func backupCoverage(ctx context.Context, state *store.Store, report truenas.Repo
 					row.LastSuccessAt, row.LastSnapshot = success.FinishedAt, success.OutputSnapshot
 				}
 			}
-		} else if !strings.Contains(d.ID, "/") || !d.Eligible() {
+		} else if !strings.Contains(d.ID, "/") || !d.Dataset.Eligible() {
 			row.Status = "not_eligible"
 		}
 		rows = append(rows, row)
