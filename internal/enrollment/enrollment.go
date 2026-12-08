@@ -54,7 +54,7 @@ func(m *Manager)run(ctx context.Context,work string,cancel context.CancelFunc){
  defer cancel()
  defer os.RemoveAll(work)
  final:="failed"
- defer func(){m.mu.Lock();m.status=Status{State:final};m.cancel=nil;m.mu.Unlock()}()
+ defer func(){m.mu.Lock();defer m.mu.Unlock();if final!="staged"&&ctx.Err()!=nil{final="canceled_or_expired"};m.status=Status{State:final};m.cancel=nil}()
  candidate:=filepath.Join(work,"candidate.conf")
  cmd:=exec.CommandContext(ctx,m.helper,candidate)
  cmd.Dir=work

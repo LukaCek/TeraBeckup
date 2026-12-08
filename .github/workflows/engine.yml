@@ -27,6 +27,7 @@ jobs:
         run: sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /mnt/terabeckup-ci
       - run: go mod verify
       - run: node --check internal/api/web/app.js
+      - run: python3 -m py_compile scripts/terabox-web-login.py
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o /tmp/terabeckup ./cmd/terabeckup
