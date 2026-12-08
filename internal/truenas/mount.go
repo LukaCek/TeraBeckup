@@ -19,7 +19,9 @@ func readOnly(options string)bool{
 }
 
 // Require exact mountpoint, filesystem root, ZFS type, expected source and
-// per-mount read-only flag. A matching ordinary folder is not enough.
+// per-mount read-only flag for the live bind. An exact owned ZFS snapshot
+// must itself have a read-only superblock; dynamic propagation may label
+// its per-mount flags rw. A matching ordinary folder is not enough.
 func verifyMountinfo(r io.Reader,path,source string)error{
 	scanner:=bufio.NewScanner(r)
 	scanner.Buffer(make([]byte,4096),1024*1024)
@@ -32,7 +34,12 @@ func verifyMountinfo(r io.Reader,path,source string)error{
 		if len(a)<6||len(b)<3{continue}
 		if mountEscapes.Replace(a[4])!=path{continue}
 		matches++
-		valid=a[3]=="/"&&b[0]=="zfs"&&mountEscapes.Replace(b[1])==source&&readOnly(a[5])
+		dataset,name,isSnapshot:=strings.Cut(source,"@")
+		readonly:=readOnly(a[5])
+		if isSnapshot{
+			readonly=validDataset(dataset)&&ownedName.MatchString(name)&&path==filepath.Join("/mnt",dataset,".zfs","snapshot",name)&&readOnly(b[2])
+		}
+		valid=a[3]=="/"&&b[0]=="zfs"&&mountEscapes.Replace(b[1])==source&&readonly
 	}
 	if scanner.Err()!=nil||matches!=1||!valid{return ErrMount}
 	return nil

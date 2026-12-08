@@ -3,6 +3,8 @@ package truenas
 import (
  "bytes"
  "context"
+ "errors"
+ "syscall"
  "io"
  "os"
  "os/exec"
@@ -26,6 +28,12 @@ func TestRealZFSContainerRoundTrip(t *testing.T) {
  snap:=filepath.Join(source,".zfs","snapshot",name)
  if err:=verifyLocalMount(source,dataset);err!=nil{t.Fatalf("live read-only mount: %v",err)}
  if err:=verifyLocalMount(snap,dataset+"@"+name);err!=nil{t.Fatalf("real snapshot mount: %v",err)}
+ // The fixture contains a world-writable synthetic directory. Even there,
+ // the snapshot filesystem must reject a write with EROFS, not merely EACCES.
+ probe:=filepath.Join(snap,"write-probe","must-not-exist")
+ f,err:=os.OpenFile(probe,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if err==nil{f.Close();t.Fatal("snapshot unexpectedly writable")}
+ if !errors.Is(err,syscall.EROFS){t.Fatalf("expected EROFS, got %v",err)}
  live,err:=os.ReadFile(filepath.Join(source,"note.txt"));if err!=nil||string(live)!="after-snapshot\n"{t.Fatal("unexpected live data",err)}
  before,err:=os.ReadFile(filepath.Join(snap,"note.txt"));if err!=nil||string(before)!="before-snapshot\n"{t.Fatal("unexpected snapshot data",err)}
  restic,err:=exec.LookPath("restic");if err!=nil{t.Fatal(err)}

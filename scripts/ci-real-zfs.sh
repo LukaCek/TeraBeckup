@@ -36,6 +36,7 @@ sudo zfs create -o mountpoint="$source" "$dataset"
 sudo chmod 0755 "$source"
 printf 'before-snapshot\n' | sudo tee "$source/note.txt" >/dev/null
 sudo chmod 0644 "$source/note.txt"
+sudo install -d -m 0777 "$source/write-probe"
 # Explicitly arrange propagation on this disposable mount, not the host root.
 sudo mount --make-shared "$source"
 start_container() {

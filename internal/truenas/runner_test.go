@@ -100,3 +100,23 @@ func TestMountIdentity(t *testing.T){
 		if err:=verifyMountinfo(strings.NewReader(bad),"/mnt/tank/photos","tank/photos");err==nil{t.Fatal("unsafe mount passed",bad)}
 	}
 }
+
+func TestDynamicSnapshotSuperblockReadOnly(t *testing.T){
+	name:="terabeckup-1-aaaaaaaaaaaaaaaaaaaaaaaa"
+	path:="/mnt/tank/photos/.zfs/snapshot/"+name
+	source:="tank/photos@"+name
+	line:="317 422 0:54 / "+path+" rw,relatime master:321 - zfs "+source+" ro,xattr,noacl\n"
+	if err:=verifyMountinfo(strings.NewReader(line),path,source);err!=nil{t.Fatal(err)}
+	static:=strings.Replace(line," rw,relatime"," ro,relatime",1)
+	if err:=verifyMountinfo(strings.NewReader(static),path,source);err!=nil{t.Fatal(err)}
+	for _,bad:=range []string{
+		strings.Replace(line," ro,xattr"," rw,xattr",1),
+		strings.Replace(static," ro,xattr"," rw,xattr",1),
+		strings.Replace(line,"- zfs ","- ext4 ",1),
+		strings.Replace(line,source,"tank/other@"+name,1),
+		line+line,
+		strings.Replace(line,"0:54 / ","0:54 /sub ",1),
+	}{if err:=verifyMountinfo(strings.NewReader(bad),path,source);err==nil{t.Fatal("unsafe snapshot accepted",bad)}}
+	live:="42 1 0:44 / /mnt/tank/photos rw,nosuid - zfs tank/photos ro,xattr\n"
+	if err:=verifyMountinfo(strings.NewReader(live),"/mnt/tank/photos","tank/photos");err==nil{t.Fatal("live bind not explicitly read-only")}
+}
