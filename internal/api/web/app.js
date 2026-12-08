@@ -77,7 +77,12 @@ async function inspectNAS(){
   const [r,pending]=await Promise.all([request("/v1/truenas"),request("/v1/truenas/pending")]);if(seq!==generation)return;
   put("nas-status",r.version+(r.supported?" · Supported target":" · Unsupported version"));
   table("nas-pools",["Pool","State","Free","Gate","Reason"],r.pools.map(p=>[p.name,status(p.status),bytes(p.free),status(p.health.allowed?"allowed":"blocked"),p.health.reason]),"No pools.");
-  table("nas-datasets",["Dataset","Type","Eligible","Selected repository"],r.datasets.map(d=>[d.id,d.type,d.eligible?"Yes":"No",d.selected_repository||"—"]),"No datasets.");
+  const coverageLabels={selected:"Included",selected_blocked:"Included · pool blocked",selected_unavailable:"Included · unavailable",not_selected:"Not included",not_eligible:"Not eligible"};
+  table("nas-datasets",["Dataset","Coverage","Repository","Last attempt","Last recorded snapshot"],r.coverage.map(d=>[
+   d.dataset,coverageLabels[d.status]||"Unknown",d.repository||"—",
+   d.latest_state?[d.latest_state,d.latest_result].filter(Boolean).join(" · "):(d.repository?"No recorded attempt":"—"),
+   d.last_snapshot?date(d.last_success_at_ms)+" · "+d.last_snapshot.slice(0,12):(d.repository?"No confirmed snapshot ID":"—")
+  ]),"No datasets reported.");
   table("nas-pending",["Pending repository","Dataset","Snapshot"],pending.map(i=>[i.repository,i.dataset,i.name]),"No pending snapshot intents.");
  }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{for(const id of ["nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();put("nas-status",e.status===404?"TrueNAS mode is not configured.":"Storage information unavailable. "+e.message);}}}
  finally{$("nas-refresh").disabled=false;}

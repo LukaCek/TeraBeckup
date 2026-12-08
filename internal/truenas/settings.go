@@ -106,3 +106,10 @@ func(i *Inventory)ReconcileAbsent(ctx context.Context,repo string,confirmed bool
 	r:=&Runner{api:i.client,journal:i.journal,repository:repo,selection:s}
 	return r.ReconcileAbsent(ctx,confirmed)
 }
+
+// Selections returns a copy of the explicitly configured dataset bindings.
+func (i *Inventory) Selections() map[string]Selection {
+ out:=make(map[string]Selection,len(i.selections))
+ for repo,selection:=range i.selections{out[repo]=selection}
+ return out
+}
