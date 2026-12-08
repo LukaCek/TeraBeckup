@@ -1,6 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let token="",generation=0,refreshing=false,timer=null;
+const rateTracker=new BackupRateTracker();
 const stateNames=new Set(["succeeded","failed","interrupted","running","queued","canceled","online","degraded","blocked","allowed"]);
 function put(id,value){$(id).textContent=String(value);}
 function status(value){const s=document.createElement("span");s.textContent=String(value);s.className="state";const k=String(value).toLowerCase();if(stateNames.has(k))s.classList.add(k);return s;}
@@ -24,18 +25,25 @@ async function request(path,secret=token,method="GET",body){
   return await res.json();
  }finally{clearTimeout(timeout);}
 }
+function duration(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";const s=Math.ceil(seconds);return s>=3600?Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m":s>=60?Math.floor(s/60)+"m "+s%60+"s":s+"s";}
 function progress(j){
  const div=document.createElement("div");
- if(j.spec.kind!=="backup"){div.textContent="—";return div;}
+ if(j.spec.kind!=="backup"){div.textContent=j.state==="running"?"Working…":j.state;return div;}
  const p=j.progress||{},fraction=Math.max(0,Math.min(1,Number(p.fraction)||0));
- div.textContent=Math.round(fraction*100)+"% · "+bytes(p.bytes_done)+" / "+bytes(p.total_bytes);
- const bar=document.createElement("progress");bar.max=1;bar.value=fraction;bar.setAttribute("aria-label","Backup progress");div.append(bar);return div;
+ const known=Number.isFinite(p.total_bytes)&&p.total_bytes>0;
+ const completed=j.state==="succeeded";
+ div.textContent=(completed?"100%":known?Math.round(fraction*100)+"%":"Waiting for estimate")+" · "+bytes(p.bytes_done)+" / "+(known?bytes(p.total_bytes):"—");
+ const bar=document.createElement("progress");bar.max=1;if(known||completed)bar.value=completed?1:fraction;bar.setAttribute("aria-label","Backup progress");div.append(bar);
+ const m=rateTracker.metrics(j);
+ const details=document.createElement("small");details.className="progress-details";
+ details.textContent=(j.state==="running"?(m.rate===null?"Processing rate —":bytes(m.rate)+"/s processed")+" · ETA "+(m.eta===null?"—":duration(m.eta)):"")+((j.started_at_ms||j.finished_at_ms)?" · Elapsed "+duration(Math.max(0,((j.finished_at_ms||Date.now())-j.started_at_ms)/1000)):"");
+ div.append(details);return div;
 }
 function renderJobs(id,jobs){
  table(id,["ID","Repository","Operation","State","Progress","Created","Result","Action"],jobs.map(j=>[j.id,j.spec.repository,j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),j.result_code||"—",cancelButton(j)]),"No jobs to display.");
 }
 function lock(message=""){
- generation++;token="";refreshing=false;clearControls();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
+ generation++;token="";refreshing=false;rateTracker.clear();put("last-refresh","Not connected.");clearControls();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
  $("app").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("token").value="";
  put("connection","Disconnected");put("login-error",message);put("notice","");
  for(const id of ["active-jobs","jobs","repositories","blocks","schedules","nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();
@@ -47,6 +55,8 @@ async function refresh(){
  try{
   const [repos,jobs,schedules,blocks]=await Promise.all(["repositories","jobs","schedules","blocks"].map(x=>request("/v1/"+x)));
   if(seq!==generation)return;
+  rateTracker.update(jobs,Date.now());
+  put("last-refresh","Updated "+new Date().toLocaleTimeString());
   renderControls(repos,schedules,blocks);
   put("repo-count",repos.length);put("running-count",jobs.filter(j=>j.state==="running").length);put("queued-count",jobs.filter(j=>j.state==="queued").length);put("block-count",blocks.length);
   const last=jobs.find(j=>j.spec.kind==="backup"&&j.state==="succeeded");put("last-backup",last?last.spec.repository+" · "+date(last.finished_at_ms):"No successful backup in recent history.");
@@ -55,7 +65,7 @@ async function refresh(){
   table("blocks",["Repository","Job","Reason","Since"],blocks.map(b=>[b.repository,b.job_id,b.reason,date(b.since_ms)]),"No repository recovery blocks.");
   table("schedules",["Schedule","Repository","Source","Interval","Next due","Status","Action"],schedules.map(s=>[s.id,s.repository,s.source,(s.interval_ms/60000)+" min",date(s.next_due_ms),s.enabled?"Enabled":"Disabled",editButton(s)]),"No configured schedules.");
   put("connection","Connected");put("notice","");
- }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{controlsFresh=false;updateActions();put("connection","Connection issue");put("notice","Refresh failed. Displayed information may be stale. "+e.message);}}}
+ }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{rateTracker.clear();put("last-refresh","Stale — refresh failed");controlsFresh=false;updateActions();put("connection","Connection issue");put("notice","Refresh failed. Displayed information may be stale. "+e.message);}}}
  finally{if(seq===generation)refreshing=false;}
 }
 async function inspectNAS(){

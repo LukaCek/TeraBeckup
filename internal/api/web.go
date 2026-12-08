@@ -9,7 +9,7 @@ import (
 // configuration or credentials. All /v1 routes retain bearer authentication.
 // No external script, CDN, storage or cookie is required.
 //
-//go:embed web/index.html web/style.css web/app.js
+//go:embed web/index.html web/style.css web/app.js web/progress.js
 var webAssets embed.FS
 
 func withWebUI(protected http.Handler) http.Handler {
@@ -18,6 +18,7 @@ func withWebUI(protected http.Handler) http.Handler {
   {"/{$}","web/index.html","text/html; charset=utf-8"},
   {"/assets/style.css","web/style.css","text/css; charset=utf-8"},
   {"/assets/app.js","web/app.js","text/javascript; charset=utf-8"},
+  {"/assets/progress.js","web/progress.js","text/javascript; charset=utf-8"},
  }{
   body,err:=webAssets.ReadFile(asset.file)
   if err!=nil{panic(err)}

@@ -17,3 +17,7 @@ Opt-in service flag -enable-enrollment stages a new account via the pinned upstr
 ## Step 4.3 — approved source selection and schedules
 
 Jobs tab queues backups from exact preconfigured source roots, with confirmation, shows returned job ID and supports explicit cancellation. Schedules tab creates and edits interval schedules, disabled by default, using browser local time converted to epoch milliseconds. Editing or disabling never cancels queued jobs. The UI disables submission on stale inventory or known repository recovery blocks; backend validation and runtime TrueNAS gates remain authoritative. No new dataset mount/config mutation, init, restore, deletion or health override. Existing schedule PUT is an administrator upsert; UI checks existing names but concurrent administrators can still race (single-admin development console). Calendar/DST scheduling is not implemented. Browser E2E and physical NAS validation pending.
+
+## Step 4.4 — live progress
+
+Browser samples durable Restic source bytes processed every 5 seconds and computes an approximate processing rate and ETA across valid recent samples. Never labels this as network upload throughput. First observation, counter regression, unknown total, long polling gap, stall or terminal state suppresses the ETA as applicable. No database migration or raw logs. Last refresh and stale state are explicit. Tests exercise unknown totals, stall, reset, terminal and polling-gap handling. Actual cloud throughput remains uninstrumented.
