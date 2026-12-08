@@ -46,8 +46,9 @@ backup to run.
   networks you do not trust; restrict access before the first account is
   created, because the first visitor can claim a fresh app.
 - Open the private setup page and create the administrator account. Scan a
-  real QR for a dedicated test account and store the Restic password outside
-  the NAS. Saving settings starts the engine and opens the dashboard with
+  real QR for a dedicated test account and save the original TeraBeckup
+  account password in a password manager outside the NAS. This unlocks
+  account-v1 repositories when recovering on a different computer. Saving settings starts the engine and opens the dashboard with
   the same login. It does not create a repository or start a backup. Do not
   enable schedules yet.
 - Explicitly initialize the new repository via browser-authenticated API

@@ -39,7 +39,7 @@ curl --silent --fail --max-time 5 -c "$cookies" -H "Origin: $url" \
   grep -q '"authenticated":true'
 wait_endpoint v1/setup | grep -q '"configured":false'
 curl --silent --fail --max-time 5 -b "$cookies" -H "Origin: $url" \
-  -H 'Content-Type: application/json' --data '{"password":"CI-only-synthetic-recovery-password"}' "$url/v1/setup" |
+  -H 'Content-Type: application/json' --data '{}' "$url/v1/setup" |
   grep -q '"configured":true'
 # No docker restart: the same session and container must reach the engine.
 wait_endpoint v1/health | grep -q '"status":"ok"'

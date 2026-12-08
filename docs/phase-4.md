@@ -61,3 +61,37 @@ For access across untrusted networks use HTTPS; a TLS-terminating reverse proxy
 must preserve the browser's Host header. Passwords are salted and hashed,
 sessions use HttpOnly/SameSite cookies, and changing requests require a
 same-host Origin. Keep the private state directory and recovery password safe.
+
+### One password and independent recovery
+
+Fresh appliance installs no longer ask for a second password or a recovery
+file. Use a unique strong password for the local administrator and save it in
+a password manager. The program stores a salted verifier for sign-in and a
+separate per-repository key derived from the original password, never the
+original plaintext password in its configuration. Account-bound folders
+use the distinguishable prefix `TeraBeckup/account-v1-`. Existing folders
+and manual setups keep their existing passwords.
+
+On a different Linux computer or appliance, authorize the *same* cloud
+account using the adapter to create a fresh, private rclone configuration
+with the `terabox` remote. Find the exact account-v1 folder in TeraBox.
+No backup database or exported key file from the original appliance is
+required. From Bash, with that configuration and an existing restore root:
+
+```bash
+read -r -s -p 'Original TeraBeckup account password: ' ORIGINAL; printf '\n'
+printf '%s\n' "$ORIGINAL" | terabeckup \
+  -account-repo 'rclone:terabox:TeraBeckup/account-v1-REPLACE_WITH_EXACT_FOLDER_SUFFIX' \
+  -rclone-config /absolute/private/rclone.conf \
+  -restore-root /absolute/existing/restore account-restore
+unset ORIGINAL
+```
+
+This lists snapshots. To restore, run the same command with `-snapshot FULL_ID`
+and `-restore-folder NEW_FOLDER` before `account-restore`. The output folder
+must not already exist. The password enters through stdin, not an argument.
+A different local username or a new machine's login can be chosen independently.
+Signing in with a different password does not rotate existing backup encryption:
+retain the **original** password in Bitwarden history until a future explicit
+backup-key rotation has been performed and recovery verified. Recovery through
+the web dashboard is not implemented by this CLI workflow.

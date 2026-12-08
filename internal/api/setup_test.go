@@ -137,3 +137,78 @@ func TestSetupConcurrentSaveDoesNotOverwrite(t *testing.T) {
 		t.Fatalf("saved=%d blocked=%d", saved, blocked)
 	}
 }
+
+func TestAccountRecoveryUsesOriginalPasswordWithoutRecoveryFile(t *testing.T) {
+	root := t.TempDir()
+	state, source, restore := filepath.Join(root, "state"), filepath.Join(root, "source"), filepath.Join(root, "restore")
+	for _, p := range []string{state, source, restore, filepath.Join(state, "enrollment")} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokenFile := filepath.Join(root, "token")
+	if err := os.WriteFile(tokenFile, []byte(testToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan := config.SetupPlan{Version: 1, TokenFile: tokenFile, Source: source, RestoreRoot: restore}
+	wizard, err := wizardsetup.New(state, "/usr/bin/restic", "/usr/local/bin/rclone", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(state, "enrollment", "terabox-enrolled.conf"), []byte("[terabox]\n# CI synthetic session\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := enrollment.New(state, "/unused-test-helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewSetup(context.Background(), wizard, m, testToken, SetupOptions{AccountRecovery: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(t, h, "POST", "/v1/setup", testToken, "{}", 409)
+	request(t, h, "POST", "/v1/setup", testToken, `{"password":"manual-is-not-allowed"}`, 400)
+	const original = "Long test account password with spaces"
+	if err = wizard.BindAccount(original); err != nil {
+		t.Fatal(err)
+	}
+	// Auth retry or restart must not replace the first account-bound secret.
+	fresh, err := wizardsetup.New(state, "/usr/bin/restic", "/usr/local/bin/rclone", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.BindAccount("Different password never rotates a backup"); err != nil {
+		t.Fatal(err)
+	}
+	h, err = NewSetup(context.Background(), fresh, m, testToken, SetupOptions{AccountRecovery: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := request(t, h, "POST", "/v1/setup", testToken, "{}", 201)
+	cfg, _, err := config.Load(filepath.Join(state, "engine.json"), state)
+	if err != nil || len(cfg.Repositories) != 1 {
+		t.Fatal("missing account repository")
+	}
+	repo := cfg.Repositories[0]
+	if !strings.HasPrefix(repo.Location, "rclone:terabox:TeraBeckup/account-v1-") {
+		t.Fatal("missing recovery version in locator")
+	}
+	derived, err := wizardsetup.AccountRecoveryPassword(original, repo.Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(repo.PasswordFile)
+	if err != nil || strings.TrimSpace(string(saved)) != derived || derived == original {
+		t.Fatal("repository does not use a reproducible distinct secret")
+	}
+	if strings.Contains(string(response), derived) || strings.Contains(string(response), original) {
+		t.Fatal("credentials in setup response")
+	}
+	changed, err := wizardsetup.AccountRecoveryPassword("Different password never rotates a backup", repo.Location)
+	if err != nil || changed == derived {
+		t.Fatal("different original password opened same repository")
+	}
+	if _, err = os.Stat(filepath.Join(state, "account-repository.pending.json")); !os.IsNotExist(err) {
+		t.Fatal("temporary derivation state not removed")
+	}
+}
