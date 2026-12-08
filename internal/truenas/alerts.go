@@ -16,7 +16,7 @@ type StorageAlert struct{
 }
 func storageRelated(a StorageAlert)bool{
 	key:=strings.ToLower(a.Class+" "+a.Source)
-	for _,s:=range []string{"disk","smart","zfs","pool","resilver","scrub","nvme","storage"}{if strings.Contains(key,s){return true}}
+	for _,s:=range []string{"disk","smart","zfs","pool","volumestatus","resilver","scrub","nvme","storage"}{if strings.Contains(key,s){return true}}
 	return false
 }
 func(c *Client)StorageAlerts(ctx context.Context)([]StorageAlert,error){

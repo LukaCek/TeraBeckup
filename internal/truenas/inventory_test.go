@@ -63,3 +63,19 @@ func TestHealthFailClosed(t *testing.T){
 	}
 	if h:=Evaluate("tank",nil);h.Allowed{t.Fatal(h)}
 }
+
+func TestActualTrueNASHealthShapes(t *testing.T){
+	for _,tc:=range []struct{name,status string;healthy bool;scan string;reason string}{
+		{"single","ONLINE",false,`{"function":"SCRUB","state":"FINISHED","errors":1}`,"pool_unhealthy"},
+		{"raid","DEGRADED",false,`{"function":"SCRUB","state":"FINISHED","errors":0}`,"pool_unhealthy"},
+		{"test","ONLINE",true,`{"function":"SCRUB","state":"FINISHED","errors":1}`,"pool_scan_errors_or_unknown"},
+		{"test","ONLINE",true,`{"function":"SCRUB","state":"FINISHED"}`,"pool_scan_errors_or_unknown"},
+		{"test","ONLINE",true,`{"function":"SCRUB","state":"FINISHED","errors":0}`,"ok"},
+	}{
+		t.Run(tc.name+tc.reason,func(t *testing.T){
+			p:=goodPool();p.Name=tc.name;p.Status=tc.status;p.Healthy=ptr(tc.healthy);p.Scan=json.RawMessage(tc.scan)
+			h:=Evaluate(p.Name,[]Pool{p})
+			if h.Reason!=tc.reason||h.Allowed!=(tc.reason=="ok"){t.Fatal(h)}
+		})
+	}
+}

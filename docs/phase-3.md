@@ -1,6 +1,6 @@
 # Phase 3 — TrueNAS SCALE integration (experimental)
 
-Initial contract: TrueNAS 25.10.x JSON-RPC 2.0 over WebSocket at /api/current. Other versions are not authorized for snapshot mutations. The installed NAS version has not yet been verified. No legacy REST or insecure TLS fallback. No live NAS operations have been performed.
+Initial contract: TrueNAS 25.10.x JSON-RPC 2.0 over WebSocket at /api/current. Other versions are not authorized for snapshot mutations. An operator confirmed TrueNAS 25.10.6 via local read-only midclt; external TLS/auth/RBAC compatibility is still unverified. No legacy REST or insecure TLS fallback. Only read-only metadata and health diagnostics have been performed; no application mutations.
 
 ## Implemented
 
@@ -59,3 +59,5 @@ This command requires the local owner lock, no running job, correct configuratio
 API reference: https://api.truenas.com/v25.10/ and https://www.truenas.com/docs/scale/25.10/api/ .
 
 The GitHub-hosted simulator test also exercises the real engine, SQLite, TLS mock API, Restic, two backups and restores, plus cleanup: the mock changes live files immediately after creating each synthetic snapshot directory. The test must restore the pre-change bytes. It runs only with TRUENAS_SIM_ROOT=/mnt/terabeckup-ci on a dedicated ephemeral CI runner. Its mount verification is intentionally simulated; it does not establish real ZFS mount behavior. Pending intent inventory includes records for repositories removed from current configuration.
+
+Regression coverage for observed 25.10.6 response shapes: ONLINE plus healthy=false and a finished scrub with errors must block; DEGRADED must block even if the previous scrub was clean. Explicitly classify VolumeStatus as storage-related. A finished scan with missing/nonzero error count blocks even when healthy=true. No actual user pool names, addresses, identifiers or credentials are required by the implementation. Do not disable health gates for emergency salvage: use a separately controlled read-only copy of prioritized data on a trusted host.

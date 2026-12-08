@@ -10,6 +10,8 @@ func TestStorageAlertPolicy(t *testing.T){
 	h:=Evaluate("tank",[]Pool{goodPool()})
 	for _,a:=range []StorageAlert{
 		{Class:"SMART",Level:"CRITICAL",Dismissed:ptr(false)},
+		{Class:"VolumeStatus",Source:"VolumeStatus",Level:"CRITICAL",Dismissed:ptr(false)},
+		{Class:"VolumeStatus",Source:"",Level:"CRITICAL",Dismissed:ptr(true)},
 		{Class:"DiskTemperature",Level:"WARNING",Dismissed:ptr(true)},
 		{Class:"PoolStatus",Level:"UNKNOWN",Dismissed:ptr(false)},
 	}{if ApplyStorageAlerts(h,[]StorageAlert{a}).Allowed{t.Fatal("unsafe alert accepted",a)}}
@@ -21,7 +23,7 @@ func TestHealthAlertRPC(t *testing.T){
 		var req rpcRequest;if conn.ReadJSON(&req)!=nil{return}
 		switch req.Method{
 		case "pool.query":_ = reply(conn,req.ID,[]Pool{goodPool()})
-		case "alert.list":_ = reply(conn,req.ID,[]StorageAlert{{Class:"SMART",Level:"CRITICAL",Dismissed:ptr(true)}})
+		case "alert.list":_ = reply(conn,req.ID,[]StorageAlert{{Class:"VolumeStatus",Source:"VolumeStatus",Level:"CRITICAL",Dismissed:ptr(true)}})
 		}
 	})
 	client,err:=NewClient(c);if err!=nil{t.Fatal(err)}
