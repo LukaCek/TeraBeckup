@@ -68,7 +68,10 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 		switch{
 		case ctx.Err()!=nil:state,code=store.Interrupted,"service_stopped"
 		case requested:state,code=store.Canceled,"cancel_requested"
-		case err!=nil:state,code=store.Failed,"restic_failed"
+		case err!=nil:
+			state,code=store.Failed,"restic_failed"
+			var classified interface{JobResultCode()string}
+			if errors.As(err,&classified){code=classified.JobResultCode()}
 		default:
 			state,code=store.Succeeded,"ok"
 			if j.Spec.Kind==store.Prune{code="dry_run"}

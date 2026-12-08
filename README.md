@@ -54,3 +54,8 @@ The last command initializes a local encrypted repository if needed, backs up sy
     docker compose -f compose.engine.yaml stop engine
 
 Do not publish port 8080. Keep Codespaces port visibility private. The service uses HTTP with a bearer token on loopback or the isolated demo Docker network only. Do not mount real datasets or use production TeraBox credentials.
+
+
+## TrueNAS integration (Phase 3 development)
+
+See [Phase 3 architecture and validation plan](docs/phase-3.md). The optional TrueNAS mode targets 25.10.x and remains disabled unless explicitly enabled. The existing local demo still works without any NAS. For read-only discovery, use the `truenas-discover` command with a separate private connection config. See the experimental Compose template and examples; do not deploy them to a degraded or production pool. Real ZFS mount visibility, permissions, service-account roles and physical NAS tests remain open.

@@ -1,7 +1,7 @@
 name: Backup Engine
 on:
   push:
-    branches: [main, "phase-2/**"]
+    branches: [main, "phase-2/**", "phase-3/**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -13,6 +13,7 @@ jobs:
     env:
       CGO_ENABLED: "1"
       REQUIRE_RESTIC: "1"
+      TRUENAS_SIM_ROOT: /mnt/terabeckup-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,6 +23,8 @@ jobs:
           go-version-file: go.mod
       - name: Install Restic for local integration test
         run: sudo apt-get update -qq && sudo apt-get install -y restic
+      - name: Prepare disposable simulator mount root on GitHub runner
+        run: sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /mnt/terabeckup-ci
       - run: go mod verify
       - run: go vet ./...
       - run: go test -race -count=1 ./...
@@ -30,3 +33,8 @@ jobs:
         run: |
           /tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" init-state
           test "$(/tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" jobs)" = '[]'
+      - name: Validate experimental TrueNAS Compose template (no deployment)
+        env:
+          NAS_STATE_DIR: /mnt/healthy-test/state
+          NAS_DATASET_DIR: /mnt/testpool/terabeckup-test
+        run: docker compose -f compose.truenas.yaml config --quiet

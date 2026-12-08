@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "api_token_file": "/work/secrets/api.token",
+  "repositories": [
+    {
+      "id": "sample",
+      "location": "rclone:terabox:TeraBackup-POC/phase3-test/repo",
+      "password_file": "/work/secrets/restic.password",
+      "rclone_config": "/work/secrets/rclone.conf",
+      "source_roots": [
+        "/mnt/testpool/terabeckup-test"
+      ],
+      "restore_root": "/work/restore"
+    }
+  ],
+  "truenas": {
+    "enable_snapshots": false,
+    "connection": {
+      "url": "wss://nas.example.invalid/api/current",
+      "username": "terabeckup-service",
+      "api_key_file": "/work/secrets/truenas.key",
+      "ca_file": "/work/secrets/truenas-ca.pem"
+    },
+    "selections": {
+      "sample": {
+        "dataset": "testpool/terabeckup-test",
+        "source": "/mnt/testpool/terabeckup-test",
+        "pool_guid": "REPLACE_WITH_DISCOVERED_GUID"
+      }
+    }
+  }
+}

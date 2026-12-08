@@ -1,0 +1,6 @@
+{
+  "url": "wss://nas.example.invalid/api/current",
+  "username": "terabeckup-service",
+  "api_key_file": "/absolute/private/truenas.key",
+  "ca_file": "/absolute/private/truenas-ca.pem"
+}

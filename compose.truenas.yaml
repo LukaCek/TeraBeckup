@@ -1,0 +1,31 @@
+# EXPERIMENTAL TEMPLATE. Do not start on a degraded or production pool.
+# Render and review on a development host before any NAS deployment.
+services:
+  engine:
+    image: terabeckup:phase3-dev
+    pull_policy: never
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m,mode=1777
+    stop_grace_period: 60s
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - type: bind
+        source: ${NAS_STATE_DIR:?set an existing private state directory on healthy storage}
+        target: /work
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NAS_DATASET_DIR:?set an existing explicitly selected test dataset mountpoint}
+        target: ${NAS_DATASET_DIR:?set the same dataset mountpoint inside the container}
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rslave
+    command: ["terabeckup", "-state-dir", "/work/state", "-config", "/work/engine.json", "-listen", "0.0.0.0:8080", "-allow-non-loopback", "serve"]

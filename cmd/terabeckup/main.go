@@ -18,12 +18,15 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/engine"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
 func run(ctx context.Context,args []string)error{
 	flags:=flag.NewFlagSet("terabeckup",flag.ContinueOnError)
 	dir:=flags.String("state-dir","./engine-state","private local state directory")
-	cfg:=flags.String("config","","private configuration JSON for serve")
+	cfg:=flags.String("config","","private engine configuration JSON")
+	nasConfig:=flags.String("nas-config","","private TrueNAS connection JSON for read-only discovery")
+	repoID:=flags.String("repository","","repository ID for offline snapshot reconciliation")
 	listen:=flags.String("listen","127.0.0.1:8080","local HTTP address")
 	allowNonLoopback:=flags.Bool("allow-non-loopback",false,"allow HTTP inside isolated Docker network; never expose publicly")
 	restic:=flags.String("restic","/usr/bin/restic","trusted Restic executable")
@@ -31,9 +34,16 @@ func run(ctx context.Context,args []string)error{
 	jobID:=flags.Int64("job-id",0,"abandoned job ID for offline recovery")
 	confirmed:=flags.Bool("confirm-exclusive",false,"operator verified old/external processes are stopped")
 	if err:=flags.Parse(args);err!=nil{return err}
-	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|recover-offline")}
+	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
 	cmd:=flags.Arg(0)
-	if cmd!="init-state"&&cmd!="jobs"&&cmd!="serve"&&cmd!="recover-offline"{return errors.New("unknown command")}
+	if cmd=="truenas-discover"{
+		if *nasConfig==""{return errors.New("truenas-discover requires -nas-config")}
+		c,err:=config.LoadNASConnection(*nasConfig);if err!=nil{return err}
+		client,err:=truenas.NewClient(c);if err!=nil{return err}
+		report,err:=truenas.NewInventory(client,nil,nil).Inspect(ctx);if err!=nil{return err}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if cmd!="init-state"&&cmd!="jobs"&&cmd!="serve"&&cmd!="recover-offline"&&cmd!="truenas-pending"&&cmd!="truenas-reconcile"{return errors.New("unknown command")}
 	s,err:=store.Open(*dir);if err!=nil{return err};defer s.Close()
 	switch cmd{
 	case "init-state":fmt.Println("state initialized");return nil
@@ -41,21 +51,59 @@ func run(ctx context.Context,args []string)error{
 		jobs,err:=s.List(ctx,100);if err!=nil{return err};return json.NewEncoder(os.Stdout).Encode(jobs)
 	case "recover-offline":
 		return engine.RecoverOffline(ctx,s,*jobID,*confirmed)
+	case "truenas-pending","truenas-reconcile":
+		if *cfg==""{return errors.New("TrueNAS offline commands require -config")}
+		c,_,err:=config.Load(*cfg,*dir);if err!=nil{return err}
+		if c.TrueNAS==nil{return errors.New("TrueNAS mode is not configured")}
+		journal,err:=truenas.OpenJournal(*dir);if err!=nil{return err}
+		if cmd=="truenas-pending"{
+			pending,err:=truenas.NewInventory(nil,c.TrueNAS.Selections,journal).Pending();if err!=nil{return err}
+			return json.NewEncoder(os.Stdout).Encode(pending)
+		}
+		if !*confirmed||*repoID==""{return errors.New("truenas-reconcile requires repository and explicit exclusive-access confirmation")}
+		owner,err:=s.AcquireOwner();if err!=nil{return err};defer owner.Close()
+		if _,active,err:=s.Active(ctx);err!=nil{return err}else if active{return engine.ErrUnresolvedJob}
+		bindings:=make([]store.Binding,0,len(c.Repositories))
+		for _,r:=range c.Repositories{bindings=append(bindings,c.TrueNAS.Bind(repository.BindingForConfig(r)))}
+		if err:=s.BindRepositories(ctx,bindings);err!=nil{return err}
+		client,err:=truenas.NewClient(c.TrueNAS.Connection);if err!=nil{return err}
+		version,err:=client.Version(ctx);if err!=nil{return err}
+		if !truenas.SupportedVersion(version){return errors.New("unsupported TrueNAS version for reconciliation")}
+		return truenas.NewInventory(client,c.TrueNAS.Selections,journal).ReconcileAbsent(ctx,*repoID,true)
 	case "serve":
 		if *cfg==""{return errors.New("serve requires -config")}
 		host,_,err:=net.SplitHostPort(*listen);if err!=nil{return err}
 		ip:=net.ParseIP(host)
 		if !*allowNonLoopback&&(ip==nil||!ip.IsLoopback()){return errors.New("only literal loopback address allowed by default")}
 		c,token,err:=config.Load(*cfg,*dir);if err!=nil{return err}
+		var nasClient *truenas.Client
+		var journal *truenas.Journal
+		var inventory *truenas.Inventory
+		if c.TrueNAS!=nil{
+			nasClient,err=truenas.NewClient(c.TrueNAS.Connection);if err!=nil{return err}
+			version,err:=nasClient.Version(ctx);if err!=nil{return err}
+			if !truenas.SupportedVersion(version){return errors.New("unsupported TrueNAS version; initial target is 25.10.x")}
+			journal,err=truenas.OpenJournal(*dir);if err!=nil{return err}
+			inventory=truenas.NewInventory(nasClient,c.TrueNAS.Selections,journal)
+		}
 		managers:=make(map[string]*repository.Manager,len(c.Repositories))
 		runners:=make(map[string]engine.Runner,len(c.Repositories))
 		bindings:=make([]store.Binding,0,len(c.Repositories))
 		for _,r:=range c.Repositories{
 			m,err:=repository.New(r,*restic,*rclone);if err!=nil{return fmt.Errorf("repository configuration invalid: %w",err)}
-			managers[r.ID]=m;runners[r.ID]=m;bindings=append(bindings,m.Binding())
+			managers[r.ID]=m
+			binding:=m.Binding()
+			if c.TrueNAS==nil{runners[r.ID]=m}else{
+				selection:=c.TrueNAS.Selections[r.ID]
+				if err:=m.EnableSnapshotOnly(selection.Source);err!=nil{return err}
+				runner,err:=truenas.NewRunner(nasClient,m,journal,r.ID,selection);if err!=nil{return err}
+				runners[r.ID]=runner
+				binding=c.TrueNAS.Bind(binding)
+			}
+			bindings=append(bindings,binding)
 		}
 		if err:=s.BindRepositories(ctx,bindings);err!=nil{return err}
-		handler,err:=api.New(s,managers,token);if err!=nil{return err}
+		handler,err:=api.New(s,managers,token,inventory);if err!=nil{return err}
 		return serve(ctx,*listen,engine.New(s,runners),handler)
 	}
 	return errors.New("unknown command")
