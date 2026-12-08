@@ -1,0 +1,33 @@
+name: Disposable real ZFS integration
+on:
+  push:
+    branches: ["phase-3/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  zfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install ZFS on disposable GitHub runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y zfsutils-linux
+          if ! sudo modprobe zfs; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe zfs
+          fi
+          zfs version
+      - name: Compile real ZFS test and build actual app image
+        run: |
+          CGO_ENABLED=1 go test -c -o "$RUNNER_TEMP/real-zfs.test" ./internal/truenas
+          docker build -t terabeckup:zfs-ci .
+      - name: Test real snapshot visibility and restore in nonprivileged container
+        run: bash scripts/ci-real-zfs.sh
