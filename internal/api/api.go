@@ -57,7 +57,7 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 			respond(w,200,pending)
 		})
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+	protected:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		w.Header().Set("Cache-Control","no-store")
 		w.Header().Set("X-Content-Type-Options","nosniff")
 		raw,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
@@ -67,7 +67,8 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 			fail(w,401,"unauthorized");return
 		}
 		mux.ServeHTTP(w,r)
-	}),nil
+	})
+	return withWebUI(protected),nil
 }
 
 func respond(w http.ResponseWriter,status int,v any){

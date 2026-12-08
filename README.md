@@ -59,3 +59,7 @@ Do not publish port 8080. Keep Codespaces port visibility private. The service u
 ## TrueNAS integration (Phase 3 development)
 
 See [Phase 3 architecture and validation plan](docs/phase-3.md). The optional TrueNAS mode targets 25.10.x and remains disabled unless explicitly enabled. The existing local demo still works without any NAS. For read-only discovery, use the `truenas-discover` command with a separate private connection config. See the experimental Compose template and examples; do not deploy them to a degraded or production pool. Real ZFS mount visibility, permissions, service-account roles and physical NAS tests remain open.
+
+## Web UI development
+
+The Go service embeds its own browser UI at `/`. Use the isolated local demo and open http://127.0.0.1:8080 (private Codespaces forwarding only). Enter the private demo API token locally; the browser keeps it in memory only. See [Phase 4](docs/phase-4.md). No public deployment or real data yet.

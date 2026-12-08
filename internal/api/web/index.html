@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeraBeckup</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script defer src="/assets/app.js"></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/">Tera<span>Beckup</span></a><span class="tag">Development</span><span class="spacer"></span><span id="connection" role="status">Disconnected</span><button id="logout" hidden>Lock</button></header>
+<main>
+<section id="login" class="login panel">
+<p class="eyebrow">PRIVATE BACKUP CONSOLE</p>
+<h1>Connect to your engine</h1>
+<p>Enter the local API token to view your configured repositories and backup activity. The token stays in this tab's memory.</p>
+<form id="login-form"><label for="token">API token</label><input id="token" type="password" autocomplete="off" required minlength="32" maxlength="128" spellcheck="false"><button class="primary" type="submit">Connect</button></form>
+<p id="login-error" role="alert"></p>
+</section>
+<section id="app" hidden>
+<div class="intro"><div><p class="eyebrow">BACKUP MANAGEMENT</p><h1>Overview</h1><p>Monitor backup activity, repositories and storage health.</p></div><button id="refresh">Refresh</button></div>
+<nav aria-label="Dashboard sections"><button data-view="overview" aria-current="page">Overview</button><button data-view="jobs">Jobs</button><button data-view="storage">Storage</button><button data-view="schedules">Schedules</button></nav>
+<p id="notice" role="status"></p>
+<section id="view-overview">
+<div class="metrics"><article class="panel"><p>Repositories</p><strong id="repo-count">—</strong><small>Configured destinations</small></article><article class="panel"><p>Running jobs</p><strong id="running-count">—</strong><small>One active worker</small></article><article class="panel"><p>Queued jobs</p><strong id="queued-count">—</strong><small>Recent job history</small></article><article class="panel"><p>Recovery blocks</p><strong id="block-count">—</strong><small>Repositories requiring attention</small></article></div>
+<article class="panel"><h2>Latest successful backup</h2><p id="last-backup">No data loaded.</p></article>
+<article class="panel"><h2>Active jobs</h2><div id="active-jobs"></div></article>
+</section>
+<section id="view-jobs" hidden><article class="panel"><h2>Job history</h2><p class="muted">Up to 100 most recent jobs. Progress refreshes every five seconds.</p><div id="jobs"></div></article></section>
+<section id="view-storage" hidden><article class="panel"><h2>Repositories</h2><div id="repositories"></div></article><article class="panel"><h2>Recovery blocks</h2><div id="blocks"></div></article><article class="panel"><h2>TrueNAS storage</h2><p id="nas-status">Not loaded.</p><button id="nas-refresh">Inspect TrueNAS</button><div id="nas-pools"></div><div id="nas-datasets"></div><div id="nas-pending"></div></article></section>
+<section id="view-schedules" hidden><article class="panel"><h2>Schedules</h2><div id="schedules"></div></article></section>
+</section>
+</main>
+<footer> TeraBeckup · Private development console · Read-only dashboard </footer>
+</body></html>
