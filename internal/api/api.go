@@ -51,7 +51,8 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 		mux.HandleFunc("GET /v1/truenas",func(w http.ResponseWriter,r *http.Request){
 			ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
 			report,err:=inventory.Inspect(ctx);if err!=nil{fail(w,503,"truenas_unavailable");return}
-			respond(w,200,report)
+			rows,err:=backupCoverage(ctx,s.state,report,inventory.Selections());if err!=nil{fail(w,503,"coverage_unavailable");return}
+			respond(w,200,struct{truenas.Report; Coverage []coverageRow `json:"coverage"`}{report,rows})
 		})
 		mux.HandleFunc("GET /v1/truenas/pending",func(w http.ResponseWriter,r *http.Request){
 			pending,err:=inventory.Pending();if err!=nil{fail(w,500,"snapshot_journal_error");return}

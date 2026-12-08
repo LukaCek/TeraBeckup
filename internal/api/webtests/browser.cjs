@@ -81,6 +81,26 @@ async function main(){
   await page.unroute("**/v1/jobs");
   await page.locator("#refresh").click();
   await text("connection","Connected");
+  const coverageFixture={version:"TrueNAS-25.10.6",supported:true,pools:[],coverage:[
+   {dataset:"sample/parent",repository:"demo",status:"selected",latest_state:"failed",latest_result:"restic_failed",last_success_at_ms:1700000000000,last_snapshot:"a".repeat(64)},
+   {dataset:"sample/parent/child",status:"not_selected"},
+   {dataset:"sample/missing",repository:"other",status:"selected_unavailable"}
+  ]};
+  await page.route("**/v1/truenas",r=>r.fulfill({json:coverageFixture}));
+  await page.route("**/v1/truenas/pending",r=>r.fulfill({json:[]}));
+  await tab("storage");
+  await page.locator("#nas-refresh").click();
+  await text("nas-datasets","sample/parent/child");
+  const coverageRow=dataset=>page.locator("#nas-datasets tbody tr").filter({has:page.getByRole("cell",{name:dataset,exact:true})});
+  assert.match(await coverageRow("sample/parent").textContent(),/failed.*aaaaaaaaaaaa/);
+  assert.match(await coverageRow("sample/parent/child").textContent(),/Not included/);
+  assert.match(await coverageRow("sample/missing").textContent(),/unavailable.*No confirmed snapshot ID/);
+  await page.unroute("**/v1/truenas");
+  await page.unroute("**/v1/truenas/pending");
+  await page.locator("#nas-refresh").click();
+  await text("nas-status","TrueNAS mode is not configured");
+  assert.equal(await page.locator("#nas-datasets").textContent(),"");
+  console.log("PASS backup coverage display with synthetic NAS inventory and stale state clearing");
   await tab("setup");
   await text("enroll-status","QR enrollment is disabled");
   await page.setViewportSize({width:390,height:844});
