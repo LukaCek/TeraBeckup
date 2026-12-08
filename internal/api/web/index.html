@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeraBeckup</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script defer src="/assets/progress.js"></script>
+<script defer src="/assets/app.js"></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/">Tera<span>Beckup</span></a><span class="tag">Development</span><span class="spacer"></span><span id="connection" role="status">Disconnected</span><button id="logout" hidden>Lock</button></header>
+<main>
+<section id="login" class="login panel">
+<p class="eyebrow">PRIVATE BACKUP CONSOLE</p>
+<h1>Connect to your engine</h1>
+<p>Enter the local API token to view your configured repositories and backup activity. The token stays in this tab's memory.</p>
+<form id="login-form"><label for="token">API token</label><input id="token" type="password" autocomplete="off" required minlength="32" maxlength="128" spellcheck="false"><button class="primary" type="submit">Connect</button></form>
+<p id="login-error" role="alert"></p>
+</section>
+<section id="app" hidden>
+<div class="intro"><div><p class="eyebrow">BACKUP MANAGEMENT</p><h1>Overview</h1><p>Monitor backup activity, repositories and storage health.</p></div><button id="refresh">Refresh</button></div>
+<nav aria-label="Dashboard sections"><button data-view="overview" aria-current="page">Overview</button><button data-view="jobs">Jobs</button><button data-view="storage">Storage</button><button data-view="restore">Restore</button><button data-view="schedules">Schedules</button><button data-view="setup">Setup</button></nav>
+<p id="notice" role="status"></p><p id="last-refresh" class="muted">Not connected.</p>
+<section id="view-overview">
+<div class="metrics"><article class="panel"><p>Repositories</p><strong id="repo-count">—</strong><small>Configured destinations</small></article><article class="panel"><p>Running jobs</p><strong id="running-count">—</strong><small>One active worker</small></article><article class="panel"><p>Queued jobs</p><strong id="queued-count">—</strong><small>Recent job history</small></article><article class="panel"><p>Recovery blocks</p><strong id="block-count">—</strong><small>Repositories requiring attention</small></article></div>
+<article class="panel"><h2>Latest successful backup</h2><p id="last-backup">No data loaded.</p></article>
+<article class="panel"><h2>Active jobs</h2><div id="active-jobs"></div></article>
+</section>
+<section id="view-jobs" hidden><article class="panel"><h2>Run a backup</h2><p class="muted">Choose an approved source. The engine checks storage health before execution.</p><form id="backup-form"><div class="form-grid"><div><label for="backup-repo">Repository</label><select id="backup-repo" required></select></div><div><label for="backup-source">Dataset / source</label><select id="backup-source" required></select></div></div><button id="backup-submit" class="primary" type="submit" disabled>Queue backup</button></form><p id="backup-message" role="status"></p></article><article class="panel"><h2>Job history</h2><p class="muted">Up to 100 most recent jobs. Progress refreshes every five seconds. Processing rate measures source bytes handled, not network upload. ETA is approximate and unavailable when progress stalls.</p><div id="jobs"></div></article></section>
+<section id="view-storage" hidden><article class="panel"><h2>Repositories</h2><div id="repositories"></div></article><article class="panel"><h2>Recovery blocks</h2><div id="blocks"></div></article><article class="panel"><h2>TrueNAS storage</h2><p id="nas-status">Not loaded.</p><button id="nas-refresh">Inspect TrueNAS</button><div id="nas-pools"></div><div id="nas-datasets"></div><div id="nas-pending"></div></article></section>
+<section id="view-schedules" hidden><article class="panel"><h2>Schedules</h2><div id="schedules"></div></article><article class="panel"><h2 id="schedule-title">New schedule</h2><p class="muted">Intervals run in elapsed time, not calendar days. Times are displayed in your browser timezone. Disabling a schedule does not cancel queued or running jobs.</p><form id="schedule-form"><div class="form-grid"><div><label for="schedule-id">Schedule name</label><input id="schedule-id" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}" placeholder="daily-photos"></div><div><label for="schedule-repo">Repository</label><select id="schedule-repo" required></select></div><div><label for="schedule-source">Dataset / source</label><select id="schedule-source" required></select></div><div><label for="schedule-interval">Repeat every (minutes)</label><input id="schedule-interval" type="number" min="1" max="525600" step="1" value="1440" required></div><div><label for="schedule-due">First / next run (local time)</label><input id="schedule-due" type="datetime-local" required></div><div><label class="checkbox-label"><input id="schedule-enabled" type="checkbox"> Enable schedule</label></div></div><button class="primary" id="schedule-submit" type="submit" disabled>Save schedule</button> <button id="schedule-reset" type="button">New schedule</button></form><p id="schedule-message" role="status"></p></article></section>
+<section id="view-restore" hidden><article class="panel"><h2>Snapshot inventory</h2><p class="muted">Refresh queues a read-only Restic inventory through the same backup worker. A saved inventory is not proof that a snapshot still exists.</p><label for="restore-repo">Repository</label><select id="restore-repo"></select><p><button id="catalog-refresh" disabled>Queue inventory refresh</button> <button id="catalog-load" disabled>Load last inventory</button></p><p id="catalog-message" role="status"></p><div id="catalog-rows"></div></article><article class="panel"><h2>Restore a snapshot</h2><p class="muted">Restore creates a new folder under the configured restore root. Original source files are never overwritten. Full snapshot restore only.</p><form id="restore-form"><label for="restore-snapshot">Snapshot</label><select id="restore-snapshot" required></select><label for="restore-folder">New folder name</label><input id="restore-folder" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}" placeholder="recovered-photos"><p id="restore-target"></p><button id="restore-submit" class="primary" type="submit" disabled>Queue restore</button></form><p id="restore-message" role="status"></p></article></section>
+<section id="view-setup" hidden><article class="panel"><h2>Connect TeraBox</h2><p>Stage a new login by scanning a private QR code in the official TeraBox app. Existing repositories and accounts will not change.</p><p id="enroll-status" role="status">Not checked.</p><button id="enroll-start" disabled>Start QR login</button> <button id="enroll-cancel" disabled>Cancel</button> <button id="enroll-refresh">Check status</button><p><img id="enroll-qr" hidden width="240" height="240" alt="Private TeraBox login QR code"></p><p class="muted">After verification, an administrator must configure the staged account offline. Do not share this QR code or the credential file.</p></article></section>
+</section>
+</main>
+<footer> TeraBeckup · Private development console </footer>
+</body></html>

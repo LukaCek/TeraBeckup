@@ -34,6 +34,7 @@ const (
 	Restore Kind = "restore"
 	Prune Kind = "prune"
 	Init Kind = "init"
+	Catalog Kind = "catalog"
 )
 
 var ErrTransition = errors.New("job missing or invalid state transition")
@@ -56,7 +57,7 @@ func (s Spec) Validate() error {
 		if !filepath.IsAbs(s.Source) || filepath.Clean(s.Source) != s.Source || s.Source == "/" || s.Target != "" || s.Snapshot != "" { return ErrInvalid }
 	case Restore:
 		if !filepath.IsAbs(s.Target) || filepath.Clean(s.Target) != s.Target || s.Target == "/" || s.Source != "" || !snapshotPattern.MatchString(s.Snapshot) { return ErrInvalid }
-	case Check, Prune, Init:
+	case Check, Prune, Init, Catalog:
 		if s.Source != "" || s.Target != "" || s.Snapshot != "" { return ErrInvalid }
 	default:
 		return ErrInvalid
@@ -149,7 +150,10 @@ func (s *Store) migrate() error {
 	fallthrough
 	case 3:
 		if _,err := tx.ExecContext(ctx,schema4); err != nil { return err }
+	fallthrough
 	case 4:
+		if _,err := tx.ExecContext(ctx,schema5); err != nil { return err }
+	case 5:
 	default: return fmt.Errorf("unsupported schema version %d",version)
 	}
 	return tx.Commit()
@@ -191,6 +195,10 @@ func (s *Store) Finish(ctx context.Context,id int64,state State,code string) err
 func ValidSnapshot(id string)bool{return snapshotPattern.MatchString(id)}
 
 func (s *Store) FinishWithSnapshot(ctx context.Context,id int64,state State,code,snapshot string) error {
+	return s.finish(ctx,id,state,code,snapshot,nil)
+}
+
+func (s *Store) finish(ctx context.Context,id int64,state State,code,snapshot string,catalog []SnapshotEntry) error {
 	switch state { case Succeeded,Failed,Canceled,Interrupted: default: return ErrInvalid }
 	if code != "" && !keyPattern.MatchString(code) { return ErrInvalid }
 	tx,err:=s.db.BeginTx(ctx,nil)
@@ -203,7 +211,12 @@ func (s *Store) FinishWithSnapshot(ctx context.Context,id int64,state State,code
 	if errors.Is(err,sql.ErrNoRows){return ErrTransition}
 	if err!=nil{return err}
 	if snapshot!=""&&(!ValidSnapshot(snapshot)||state!=Succeeded||kind!=Backup){return ErrInvalid}
+	if catalog!=nil&&(kind!=Catalog||state!=Succeeded){return ErrInvalid}
+	if kind==Catalog&&state==Succeeded&&catalog==nil{return ErrInvalid}
 	now:=time.Now().UTC().UnixMilli()
+	if catalog!=nil{
+		if err:=saveCatalog(ctx,tx,repo,id,now,catalog);err!=nil{return err}
+	}
 	if err:=changed(tx.ExecContext(ctx,"UPDATE jobs SET state=?,finished_at=?,result_code=?,output_snapshot=?,progress_fraction=CASE WHEN ?='succeeded' AND kind='backup' THEN 1 ELSE progress_fraction END WHERE id=? AND state='running'",state,now,code,snapshot,state,id));err!=nil{return err}
 	if recovery&&state==Succeeded{
 		if _,err:=tx.ExecContext(ctx,"DELETE FROM repository_blocks WHERE repository=?",repo);err!=nil{return err}

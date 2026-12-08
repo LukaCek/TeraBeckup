@@ -1,7 +1,7 @@
 name: Backup Engine
 on:
   push:
-    branches: [main, "phase-2/**", "phase-3/**"]
+    branches: [main, "phase-2/**", "phase-3/**", "phase-4/**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,6 +26,9 @@ jobs:
       - name: Prepare disposable simulator mount root on GitHub runner
         run: sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /mnt/terabeckup-ci
       - run: go mod verify
+      - run: node --check internal/api/web/app.js
+      - run: node --test internal/api/webtests/progress.test.cjs
+      - run: python3 -m py_compile scripts/terabox-web-login.py
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o /tmp/terabeckup ./cmd/terabeckup

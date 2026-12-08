@@ -36,6 +36,7 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 	mux:=http.NewServeMux()
 	mux.HandleFunc("GET /v1/health",func(w http.ResponseWriter,r *http.Request){respond(w,200,map[string]string{"status":"ok"})})
 	mux.HandleFunc("GET /v1/repositories",s.repositories)
+	mux.HandleFunc("GET /v1/repositories/{id}/snapshots",s.snapshots)
 	mux.HandleFunc("GET /v1/jobs",s.jobs)
 	mux.HandleFunc("POST /v1/jobs",s.submit)
 	mux.HandleFunc("GET /v1/jobs/{id}",s.job)
@@ -57,7 +58,7 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 			respond(w,200,pending)
 		})
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+	protected:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		w.Header().Set("Cache-Control","no-store")
 		w.Header().Set("X-Content-Type-Options","nosniff")
 		raw,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
@@ -67,7 +68,8 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 			fail(w,401,"unauthorized");return
 		}
 		mux.ServeHTTP(w,r)
-	}),nil
+	})
+	return withWebUI(protected),nil
 }
 
 func respond(w http.ResponseWriter,status int,v any){
@@ -151,4 +153,11 @@ func(s *Server)recover(w http.ResponseWriter,r *http.Request){
 	if !decode(w,r,&v){return}
 	if !v.Confirmed{fail(w,400,"exclusive_access_confirmation_required");return}
 	j,err:=s.state.EnqueueRecovery(r.Context(),id,true);if err!=nil{dbError(w,err);return};respond(w,202,j)
+}
+
+func(s *Server)snapshots(w http.ResponseWriter,r *http.Request){
+ id:=r.PathValue("id")
+ if s.repos[id]==nil{fail(w,404,"unknown_repository");return}
+ result,err:=s.state.SnapshotCatalog(r.Context(),id);if err!=nil{dbError(w,err);return}
+ respond(w,200,result)
 }
