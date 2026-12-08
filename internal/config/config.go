@@ -77,3 +77,23 @@ func LoadNASConnection(path string)(truenas.ConnectionConfig,error){
 	if d.Decode(&c)!=nil||d.Decode(new(any))!=io.EOF{return c,errors.New("invalid TrueNAS connection config")}
 	return c,nil
 }
+
+// SetupPlan is supplied by the installer, not by the browser. The operator
+// approves exactly one source and an isolated restore root before setup starts.
+type SetupPlan struct {
+ Version int `json:"version"`
+ TokenFile string `json:"api_token_file"`
+ Source string `json:"source"`
+ RestoreRoot string `json:"restore_root"`
+ TrueNAS *truenas.Settings `json:"truenas,omitempty"`
+}
+
+func LoadSetupPlan(path string) (SetupPlan, string, error) {
+ var p SetupPlan
+ abs,err:=filepath.Abs(path);if err!=nil{return p,"",err}
+ b,err:=privateRead(abs,64*1024);if err!=nil{return p,"",err}
+ d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+ if d.Decode(&p)!=nil||d.Decode(new(any))!=io.EOF||p.Version!=1{return p,"",errors.New("invalid setup plan")}
+ token,err:=privateRead(p.TokenFile,256)
+ return p,strings.TrimSpace(string(token)),err
+}
