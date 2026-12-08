@@ -28,7 +28,8 @@ func run(ctx context.Context,args []string)error{
 	dir:=flags.String("state-dir","./engine-state","private local state directory")
 	cfg:=flags.String("config","","private engine configuration JSON")
 	enableEnrollment:=flags.Bool("enable-enrollment",false,"allow staging a new TeraBox login without changing configured repositories")
-	setupPlan:=flags.String("setup-plan","","private initial setup plan JSON")
+	localAccount:=flags.Bool("local-account",false,"enable one local browser account")
+ setupPlan:=flags.String("setup-plan","","private initial setup plan JSON")
  nasConfig:=flags.String("nas-config","","private TrueNAS connection JSON for read-only discovery")
 	repoID:=flags.String("repository","","repository ID for offline snapshot reconciliation")
 	listen:=flags.String("listen","127.0.0.1:8080","local HTTP address")
@@ -50,10 +51,18 @@ func run(ctx context.Context,args []string)error{
  if cmd=="setup"{
   if *setupPlan==""||*cfg!=""{return errors.New("setup requires -setup-plan, not -config")}
   if err:=validateListen(*listen,*allowNonLoopback);err!=nil{return err}
-  plan,token,err:=config.LoadSetupPlan(*setupPlan);if err!=nil{return err}
+  var plan config.SetupPlan
+  var token string
+  var err error
+  if *localAccount{plan,token,err=config.LoadLocalSetupPlan(*setupPlan,*dir)}else{plan,token,err=config.LoadSetupPlan(*setupPlan)}
+  if err!=nil{return err}
   wizard,err:=setup.New(*dir,*restic,*rclone,plan);if err!=nil{return err}
+  ctx,stop:=context.WithCancel(ctx);defer stop()
   m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
-  h,err:=api.NewSetup(ctx,wizard,m,token);if err!=nil{return err}
+  var afterSave []func()
+  if *localAccount{afterSave=append(afterSave,stop)}
+  h,err:=api.NewSetup(ctx,wizard,m,token,afterSave...);if err!=nil{return err}
+  if *localAccount{h,err=api.WithLocalAccount(*dir,token,"setup",h);if err!=nil{return err}}
   return serveSetup(ctx,*listen,h)
  }
 	if cmd!="init-state"&&cmd!="jobs"&&cmd!="serve"&&cmd!="recover-offline"&&cmd!="truenas-pending"&&cmd!="truenas-reconcile"{return errors.New("unknown command")}
@@ -119,6 +128,10 @@ func run(ctx context.Context,args []string)error{
 			m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
 			handler=api.WithEnrollment(ctx,handler,m,token)
 		}
+  if *localAccount{
+   handler,err=api.WithLocalAccount(*dir,token,"dashboard",handler)
+   if err!=nil{return err}
+  }
 		return serve(ctx,*listen,engine.New(s,runners),handler)
 	}
 	return errors.New("unknown command")

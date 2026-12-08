@@ -1,12 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="",timer=null,busy=false,configured=false,staged=false;
+let token="",timer=null,busy=false,configured=false,staged=false,localMode=false,firstAccount=false;
 const tell=message=>{$("status").textContent=message;};
 function clearQR(){$("qr").hidden=true;$("qr").removeAttribute("src");}
 async function request(path,method="GET",body){
- const res=await fetch(path,{method,headers:{Authorization:"Bearer "+token,
+ const res=await fetch(path,{method,headers:{...(localMode?{}:{Authorization:"Bearer "+token}),
  ...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,
- credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+ credentials:(localMode||path==="/v1/session")?"same-origin":"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
  if(!res.ok)throw Object.assign(new Error("Request failed (HTTP "+res.status+")."),{status:res.status});
  return res.json();
 }
@@ -14,14 +14,25 @@ function handle(error){
  if(error.status===401){
   token="";$("steps").hidden=true;$("unlock").hidden=false;
   $("password").value="";$("confirm").value="";
-  tell("Invalid API token.");return;
+  tell(localMode?"Sign in again or check your username and password.":"Invalid API token.");return;
  }
  tell(error.message);
+}
+async function openDashboard(){
+ tell("Settings saved. Opening your dashboard…");
+ for(let i=0;i<30;i++){
+  try{
+   const state=await request("/v1/session");
+   if(state.stage==="dashboard"){location.replace("/");return;}
+  }catch{}
+  await new Promise(resolve=>setTimeout(resolve,1000));
+ }
+ tell("Settings saved. The dashboard is starting. Refresh this page in a moment.");
 }
 function ready(){
  configured=true;clearQR();
  for(const id of ["start","cancel","finish","password","confirm"])$(id).disabled=true;
- tell("Settings saved. No backup has run. Stop setup and start the backup engine with the generated engine.json.");
+ if(localMode)void openDashboard();else tell("Settings saved. No backup has run. Stop setup and start the backup engine with the generated engine.json.");
 }
 async function enrollment(action=""){
  if(!token||busy||configured)return;
@@ -43,17 +54,27 @@ async function enrollment(action=""){
  }catch(e){clearQR();$("finish").disabled=true;$("start").disabled=false;handle(e);}
  finally{busy=false;}
 }
+async function showSetup(){
+ const state=await request("/v1/setup");
+ $("source").textContent=state.source;$("restore").textContent=state.restore_root;
+ $("steps").hidden=false;$("unlock").hidden=true;
+ if(state.configured)ready();else await enrollment();
+}
 $("unlock").addEventListener("submit",async e=>{
  e.preventDefault();
- if(!window.isSecureContext){tell("Use HTTPS or a local loopback connection for setup.");return;}
+ if(!localMode&&!window.isSecureContext){tell("Use HTTPS or a local loopback connection for setup.");return;}
  const button=e.currentTarget.querySelector("button");
- button.disabled=true;token=$("token").value.trim();$("token").value="";
+ button.disabled=true;const secret=$("token").value;$("token").value="";
  try{
-  const state=await request("/v1/setup");
-  $("source").textContent=state.source;$("restore").textContent=state.restore_root;
-  $("steps").hidden=false;$("unlock").hidden=true;
-  if(state.configured)ready();else await enrollment();
- }catch(e){handle(e);}
+  if(localMode){
+   await request("/v1/session/"+(firstAccount?"bootstrap":"login"),"POST",{username:$("account-name").value,password:secret});
+   firstAccount=false;token="session";
+  }else token=secret.trim();
+  await showSetup();
+ }catch(e){
+  if(localMode&&e.status===400)tell("Use a username of 2–40 letters, numbers, dots, underscores or dashes, and a password of 16–128 characters.");
+  else handle(e);
+ }
  finally{button.disabled=false;}
 });
 $("start").addEventListener("click",()=>enrollment("start"));
@@ -67,6 +88,23 @@ $("save").addEventListener("submit",async e=>{
  try{await request("/v1/setup","POST",{password});ready();}
  catch(e){
   try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
+  if(localMode){try{if((await request("/v1/session")).stage==="dashboard"){location.replace("/");return;}}catch{}}
   handle(e);$("finish").disabled=!token;
  }finally{busy=false;}
 });
+
+(async function resumeLocalSetup(){
+ $("unlock-submit").disabled=true;
+ try{
+  const state=await request("/v1/session");
+  localMode=true;firstAccount=!state.configured;
+  $("account-name-field").hidden=false;$("account-name").required=true;
+  $("token").autocomplete=firstAccount?"new-password":"current-password";
+  $("token").minLength=16;$("token").maxLength=128;
+  $("unlock-title").textContent=firstAccount?"1. Create your local administrator account":"1. Sign in to your local account";
+  $("unlock-label").textContent="Local account password";
+  $("unlock-submit").textContent=firstAccount?"Create account":"Sign in";
+  if(state.authenticated){token="session";await showSetup();}
+ }catch(e){if(localMode)handle(e);}
+ finally{$("unlock-submit").disabled=false;}
+})();

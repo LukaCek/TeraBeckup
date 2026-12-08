@@ -13,9 +13,9 @@
 <main>
 <section id="login" class="login panel">
 <p class="eyebrow">PRIVATE BACKUP CONSOLE</p>
-<h1>Connect to your engine</h1>
-<p>Enter the local API token to view your configured repositories and backup activity. The token stays in this tab's memory.</p>
-<form id="login-form"><label for="token">API token</label><input id="token" type="password" autocomplete="off" required minlength="32" maxlength="128" spellcheck="false"><button class="primary" type="submit">Connect</button></form>
+<h1 id="login-title">Connect to your engine</h1>
+<p id="login-description">Enter the local API token to view your configured repositories and backup activity. The token stays in this tab's memory.</p>
+<form id="login-form"><div id="account-name-field" hidden><label for="account-name">Username</label><input id="account-name" autocomplete="username" maxlength="40"></div><label id="login-label" for="token">API token</label><input id="token" type="password" autocomplete="off" required minlength="32" maxlength="128" spellcheck="false"><button class="primary" type="submit">Connect</button></form>
 <p id="login-error" role="alert"></p>
 </section>
 <section id="app" hidden>

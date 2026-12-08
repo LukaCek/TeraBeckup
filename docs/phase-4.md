@@ -43,3 +43,21 @@ The Go API tests use fake credentials. The separate Chromium smoke test drives t
 ## Dataset coverage
 
 Storage → Inspect TrueNAS compares discovered filesystem datasets and volumes with exact configured sources. An included parent does not implicitly include any child. Configured but missing, changed, or blocked sources remain visible. For a matching source, the last backup attempt and the last recorded successful backup with a full Restic snapshot ID are separate, including when a later attempt fails. The view does not mark a known prior success as failing, or claim that a recorded snapshot is still present or has been restored. Inspection is authenticated and read-only; it does not start a backup, schedule work, or bypass health gates.
+
+## Local account and first-run handoff
+
+Fresh appliance installs create one administrator account in the browser,
+then continue to TeraBox setup in the same session. Saving settings starts the
+engine automatically; the browser opens the dashboard with no token entry or
+manual restart. Existing installations with a generated config but no local
+account file retain their existing bearer-token login. The CLI remains usable
+in its original mode for developer deployments.
+
+There is no host allowlist or pre-shared password for first setup. The owner
+must restrict who can reach the app until the first administrator exists, e.g.
+via a private bind address, a VPN, or an authenticated reverse proxy. The
+Compose template defaults to loopback; set `TB_BIND_ADDRESS` if desired.
+For access across untrusted networks use HTTPS; a TLS-terminating reverse proxy
+must preserve the browser's Host header. Passwords are salted and hashed,
+sessions use HttpOnly/SameSite cookies, and changing requests require a
+same-host Origin. Keep the private state directory and recovery password safe.

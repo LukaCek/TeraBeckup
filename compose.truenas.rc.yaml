@@ -14,7 +14,7 @@ services:
       - /tmp:rw,nosuid,nodev,size=128m,mode=1777
     stop_grace_period: 60s
     ports:
-      - "127.0.0.1:18080:8080"
+      - "${TB_BIND_ADDRESS:-127.0.0.1}:18080:8080"
     volumes:
       - type: bind
         source: ${TB_STATE_DIR:?set an existing private directory on healthy storage}

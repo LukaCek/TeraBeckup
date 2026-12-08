@@ -13,7 +13,7 @@ import (
 )
 
 // NewSetup has no engine/store or job routes.
-func NewSetup(ctx context.Context, s *wizardsetup.Service, m *enrollment.Manager, token string) (http.Handler, error) {
+func NewSetup(ctx context.Context, s *wizardsetup.Service, m *enrollment.Manager, token string, onSaved ...func()) (http.Handler, error) {
 	if !tokenPattern.MatchString(token) {
 		return nil, errors.New("API token must be 32-128 URL-safe characters")
 	}
@@ -35,6 +35,9 @@ func NewSetup(ctx context.Context, s *wizardsetup.Service, m *enrollment.Manager
 		switch err := s.Save(input.Password); {
 		case err == nil:
 			respond(w, 201, s.Status())
+			for _, f := range onSaved {
+				f()
+			}
 		case errors.Is(err, wizardsetup.ErrInput):
 			fail(w, 400, "invalid_recovery_password")
 		case errors.Is(err, wizardsetup.ErrEnrollment):

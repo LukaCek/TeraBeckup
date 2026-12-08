@@ -7,9 +7,9 @@
 <h1>TeraBeckup initial setup</h1>
 <p>Configure one new backup repository. This page does not start a backup.</p>
 <section class="panel">
-<h2>1. Unlock setup</h2>
-<form id="unlock"><label for="token">Private API token</label>
-<input id="token" type="password" autocomplete="off" required><button>Unlock</button></form>
+<h2 id="unlock-title">1. Unlock setup</h2>
+<form id="unlock"><div id="account-name-field" hidden><label for="account-name">Username</label><input id="account-name" autocomplete="username" maxlength="40"></div><label id="unlock-label" for="token">Private API token</label>
+<input id="token" type="password" autocomplete="off" required><button id="unlock-submit">Unlock</button></form>
 </section>
 <div id="steps" hidden>
 <section class="panel">
