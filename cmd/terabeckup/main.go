@@ -19,6 +19,7 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/enrollment"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+ "github.com/LukaCek/TeraBeckup/internal/setup"
 	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
@@ -27,7 +28,8 @@ func run(ctx context.Context,args []string)error{
 	dir:=flags.String("state-dir","./engine-state","private local state directory")
 	cfg:=flags.String("config","","private engine configuration JSON")
 	enableEnrollment:=flags.Bool("enable-enrollment",false,"allow staging a new TeraBox login without changing configured repositories")
-	nasConfig:=flags.String("nas-config","","private TrueNAS connection JSON for read-only discovery")
+	setupPlan:=flags.String("setup-plan","","private initial setup plan JSON")
+ nasConfig:=flags.String("nas-config","","private TrueNAS connection JSON for read-only discovery")
 	repoID:=flags.String("repository","","repository ID for offline snapshot reconciliation")
 	listen:=flags.String("listen","127.0.0.1:8080","local HTTP address")
 	allowNonLoopback:=flags.Bool("allow-non-loopback",false,"allow HTTP inside isolated Docker network; never expose publicly")
@@ -36,7 +38,7 @@ func run(ctx context.Context,args []string)error{
 	jobID:=flags.Int64("job-id",0,"abandoned job ID for offline recovery")
 	confirmed:=flags.Bool("confirm-exclusive",false,"operator verified old/external processes are stopped")
 	if err:=flags.Parse(args);err!=nil{return err}
-	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
+	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|setup|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
 	cmd:=flags.Arg(0)
 	if cmd=="truenas-discover"{
 		if *nasConfig==""{return errors.New("truenas-discover requires -nas-config")}
@@ -45,6 +47,15 @@ func run(ctx context.Context,args []string)error{
 		report,err:=truenas.NewInventory(client,nil,nil).Inspect(ctx);if err!=nil{return err}
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
+ if cmd=="setup"{
+  if *setupPlan==""||*cfg!=""{return errors.New("setup requires -setup-plan, not -config")}
+  if err:=validateListen(*listen,*allowNonLoopback);err!=nil{return err}
+  plan,token,err:=config.LoadSetupPlan(*setupPlan);if err!=nil{return err}
+  wizard,err:=setup.New(*dir,*restic,*rclone,plan);if err!=nil{return err}
+  m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
+  h,err:=api.NewSetup(ctx,wizard,m,token);if err!=nil{return err}
+  return serveSetup(ctx,*listen,h)
+ }
 	if cmd!="init-state"&&cmd!="jobs"&&cmd!="serve"&&cmd!="recover-offline"&&cmd!="truenas-pending"&&cmd!="truenas-reconcile"{return errors.New("unknown command")}
 	s,err:=store.Open(*dir);if err!=nil{return err};defer s.Close()
 	switch cmd{
@@ -74,9 +85,7 @@ func run(ctx context.Context,args []string)error{
 		return truenas.NewInventory(client,c.TrueNAS.Selections,journal).ReconcileAbsent(ctx,*repoID,true)
 	case "serve":
 		if *cfg==""{return errors.New("serve requires -config")}
-		host,_,err:=net.SplitHostPort(*listen);if err!=nil{return err}
-		ip:=net.ParseIP(host)
-		if !*allowNonLoopback&&(ip==nil||!ip.IsLoopback()){return errors.New("only literal loopback address allowed by default")}
+		if err:=validateListen(*listen,*allowNonLoopback);err!=nil{return err}
 		c,token,err:=config.Load(*cfg,*dir);if err!=nil{return err}
 		var nasClient *truenas.Client
 		var journal *truenas.Journal
@@ -113,6 +122,30 @@ func run(ctx context.Context,args []string)error{
 		return serve(ctx,*listen,engine.New(s,runners),handler)
 	}
 	return errors.New("unknown command")
+}
+
+func validateListen(addr string,allowNonLoopback bool)error{
+ host,_,err:=net.SplitHostPort(addr)
+ if err!=nil{return err}
+ ip:=net.ParseIP(host)
+ if !allowNonLoopback&&(ip==nil||!ip.IsLoopback()){return errors.New("only literal loopback address allowed by default")}
+ return nil
+}
+
+func serveSetup(ctx context.Context,addr string,h http.Handler)error{
+ ln,err:=net.Listen("tcp",addr);if err!=nil{return err};defer ln.Close()
+ server:=&http.Server{Handler:h,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16*1024}
+ stopped:=make(chan struct{})
+ stop:=context.AfterFunc(ctx,func(){
+  defer close(stopped)
+  deadline,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+  if server.Shutdown(deadline)!=nil{_ = server.Close()}
+ })
+ defer func(){if !stop(){<-stopped}}()
+ fmt.Println("local setup wizard ready")
+ err=server.Serve(ln)
+ if errors.Is(err,http.ErrServerClosed){return nil}
+ return err
 }
 
 func serve(ctx context.Context,addr string,e *engine.Engine,h http.Handler)error{
