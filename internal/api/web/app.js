@@ -126,6 +126,8 @@ function localInput(ms){
 }
 function options(id,values,preferred){
  const el=$(id),old=preferred??el.value;
+ const current=Array.from(el.options,o=>o.value);
+ if(current.length===values.length+1&&current[0]===""&&values.every((v,i)=>current[i+1]===v)){el.value=values.includes(old)?old:"";return;}
  el.replaceChildren();
  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select…";el.append(placeholder);
  for(const value of values){const o=document.createElement("option");o.value=value;o.textContent=value;el.append(o);}
@@ -224,7 +226,7 @@ function clearRestore(){
 function updateRestoreRepos(){
  const before=$("restore-repo").value;
  options("restore-repo",approved.map(r=>r.id));
- if(before!==$("restore-repo").value){catalog=null;catalogJob=null;catalogRequest++;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();put("catalog-message","");}
+ if(before!==$("restore-repo").value){catalog=null;catalogJob=null;catalogRequest++;catalogLoading=false;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();put("catalog-message","");}
  updateRestoreActions();
 }
 function restoreTarget(){
@@ -272,7 +274,7 @@ $("catalog-refresh").addEventListener("click",async()=>{
 });
 $("restore-form").addEventListener("submit",async e=>{
  e.preventDefault();const repository=$("restore-repo").value,snapshot=$("restore-snapshot").value,target=restoreTarget();
- if(writing||!controlsFresh||blockedRepos.has(repository)||!target||!catalog||catalog.repository!==repository||!catalog.entries.some(s=>s.id===snapshot))return;
+ if(writing||!controlsFresh||catalogLoading||catalogJob||blockedRepos.has(repository)||!target||!catalog||catalog.repository!==repository||!catalog.entries.some(s=>s.id===snapshot))return;
  if(!confirm("Restore snapshot "+snapshot+" into new folder "+target+"?"))return;
  await mutate("/v1/jobs","POST",{repository,kind:"restore",snapshot,target},"restore-message",j=>"Restore job #"+j.id+" queued. Check job history for the final outcome.");
 });
