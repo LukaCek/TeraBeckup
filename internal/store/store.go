@@ -150,6 +150,7 @@ func (s *Store) migrate() error {
 	fallthrough
 	case 3:
 		if _,err := tx.ExecContext(ctx,schema4); err != nil { return err }
+	fallthrough
 	case 4:
 		if _,err := tx.ExecContext(ctx,schema5); err != nil { return err }
 	case 5:

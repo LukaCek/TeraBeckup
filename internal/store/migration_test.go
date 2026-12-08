@@ -20,6 +20,7 @@ func TestUpgradeFromSchemaOne(t *testing.T){
 	s:=openTest(t,dir)
 	j,ok,err:=s.Claim(context.Background())
 	if err!=nil||!ok||j.ID!=1||j.Spec.Repository!="test"||j.CancelRequested||j.RecoveryCheck||j.OutputSnapshot!=""{t.Fatal(j,ok,err)}
+	if _,err:=s.Enqueue(context.Background(),Spec{Repository:"test",Kind:Catalog});err!=nil{t.Fatal("schema one must upgrade all the way to five",err)}
 }
 
 func TestUpgradeFourPreservesRecoveryAndHistory(t *testing.T){
