@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeraBeckup initial setup</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/setup.js" defer></script>
+<main>
+<h1>TeraBeckup initial setup</h1>
+<p>Configure one new backup repository. This page does not start a backup.</p>
+<section class="panel">
+<h2>1. Unlock setup</h2>
+<form id="unlock"><label for="token">Private API token</label>
+<input id="token" type="password" autocomplete="off" required><button>Unlock</button></form>
+</section>
+<div id="steps" hidden>
+<section class="panel">
+<h2>2. Connect TeraBox</h2>
+<p>Source: <code id="source"></code></p><p>Restore root: <code id="restore"></code></p>
+<button id="start" type="button" disabled>Start QR login</button>
+<button id="cancel" type="button" disabled>Cancel QR login</button>
+<p><img id="qr" hidden width="240" height="240" alt="Private TeraBox login QR code"></p>
+</section>
+<section class="panel">
+<h2>3. Save settings</h2>
+<p>Save a unique recovery password outside the NAS before continuing. Use at least 16 characters, without spaces.</p>
+<form id="save"><label for="password">Recovery password</label>
+<input id="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+<label for="confirm">Repeat recovery password</label>
+<input id="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+<button id="finish" disabled>Save settings</button></form>
+</section>
+</div>
+<p role="status" id="status"></p>
+</main></html>

@@ -46,3 +46,6 @@ for i in $(seq 1 40); do
 done
 [[ "$ready" == 1 ]]
 node internal/api/webtests/browser.cjs
+
+# Verify the separate first-run wizard without a live cloud or NAS.
+bash scripts/ci-setup.sh
