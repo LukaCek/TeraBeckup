@@ -1,9 +1,9 @@
 name: Hard interruption and independent recovery
 on:
   push:
-    branches: [main, "phase-5/**"]
+    branches: [main, "phase-5/**", "phase-6/**"]
   pull_request:
-    branches: [main, "phase-4/**"]
+    branches: [main, "phase-4/**", "phase-5/**"]
   workflow_dispatch:
 permissions:
   contents: read

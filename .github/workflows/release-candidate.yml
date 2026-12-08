@@ -13,12 +13,16 @@ permissions:
   contents: read
 jobs:
   package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ env.CANDIDATE_SHA }}
       - name: Validate compose and entrypoint
         env:
           TERABECKUP_IMAGE: terabeckup:ci
@@ -31,8 +35,8 @@ jobs:
       - name: Build exact candidate and verify startup
         run: |
           set -euo pipefail
-          image="terabeckup:rc-${GITHUB_SHA}"
-          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=${GITHUB_SHA}" -t "$image" .
+          image="terabeckup:rc-${CANDIDATE_SHA}"
+          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=${CANDIDATE_SHA}" -t "$image" .
           docker run --rm --network none "$image" terabeckup -state-dir /work/smoke init-state
           bash scripts/ci-appliance-smoke.sh "$image"
           case "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" in linux/amd64) ;; *) exit 1 ;; esac
@@ -50,7 +54,7 @@ jobs:
           (cd artifact && sha256sum terabeckup-image.tar.gz compose.truenas.rc.yaml setup-plan.truenas.json IMAGE_ID IMAGE_TAG README.md > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: terabeckup-truenas-${{ github.sha }}
+          name: terabeckup-truenas-${{ env.CANDIDATE_SHA }}
           path: artifact/
           if-no-files-found: error
           retention-days: 14
