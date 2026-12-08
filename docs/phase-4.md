@@ -61,3 +61,21 @@ For access across untrusted networks use HTTPS; a TLS-terminating reverse proxy
 must preserve the browser's Host header. Passwords are salted and hashed,
 sessions use HttpOnly/SameSite cookies, and changing requests require a
 same-host Origin. Keep the private state directory and recovery password safe.
+
+### Recovery file (fresh appliance installs)
+
+Setup generates a repository password independently of the web account and asks
+the operator to download a small JSON file and confirm it is stored privately
+**outside the NAS** before proceeding. Repeated downloads before completion
+return the same key and repository, including after a restart. The browser
+account password is not part of the backup key and changing that password
+is not a Restic key rotation. Do not send the recovery file in chat or store
+the only copy on the source NAS. It contains a plaintext recovery key, not
+your cloud credentials or your backed-up documents.
+
+For recovery on another machine, authorize the *same* cloud account
+separately, use the repository locator from the file and give Restic its
+`restic_password` via a private password file. The current web UI does not
+yet import a recovery file onto a fresh machine; a fresh installation can
+have any local login password. Existing repositories and their keys are
+unchanged. Manual/legacy setup retains password entry.

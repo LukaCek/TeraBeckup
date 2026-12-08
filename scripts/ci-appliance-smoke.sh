@@ -39,7 +39,10 @@ curl --silent --fail --max-time 5 -c "$cookies" -H "Origin: $url" \
   grep -q '"authenticated":true'
 wait_endpoint v1/setup | grep -q '"configured":false'
 curl --silent --fail --max-time 5 -b "$cookies" -H "Origin: $url" \
-  -H 'Content-Type: application/json' --data '{"password":"CI-only-synthetic-recovery-password"}' "$url/v1/setup" |
+  -H 'Content-Type: application/json' --data '{}' "$url/v1/setup/recovery-kit" |
+  python3 -c 'import json,sys; k=json.load(sys.stdin); assert k["format"]=="terabeckup-recovery-v1" and len(k["restic_password"])==43'
+curl --silent --fail --max-time 5 -b "$cookies" -H "Origin: $url" \
+  -H 'Content-Type: application/json' --data '{"confirm_recovery_saved":true}' "$url/v1/setup" |
   grep -q '"configured":true'
 # No docker restart: the same session and container must reach the engine.
 wait_endpoint v1/health | grep -q '"status":"ok"'

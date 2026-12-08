@@ -21,11 +21,20 @@
 </section>
 <section class="panel">
 <h2>3. Save settings</h2>
+
+<form id="save">
+<div id="generated-recovery" hidden>
+<p>No second password to type. Download the recovery file and keep it somewhere private outside this NAS, for example in your password manager. It contains the key to your backups.</p>
+<button id="download-kit" type="button" disabled>Download recovery file</button>
+<p><label><input id="kit-saved" type="checkbox" disabled> I saved my recovery file outside this NAS</label></p>
+</div>
+<div id="manual-recovery">
 <p>Save a unique recovery password outside the NAS before continuing. Use at least 16 characters, without spaces.</p>
-<form id="save"><label for="password">Recovery password</label>
+<label for="password">Recovery password</label>
 <input id="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
 <label for="confirm">Repeat recovery password</label>
 <input id="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+</div>
 <button id="finish" disabled>Save settings</button></form>
 </section>
 </div>

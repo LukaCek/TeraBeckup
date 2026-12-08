@@ -1,5 +1,6 @@
 "use strict";
 const assert=require("node:assert/strict");
+const fs=require("node:fs");
 const {chromium}=require("playwright");
 const base="http://127.0.0.1:18082";
 async function main(){
@@ -15,8 +16,16 @@ async function main(){
   await page.locator("#token").fill("synthetic-local-password");
   await page.locator("#unlock-submit").click();
   await text("status","TeraBox verified");
-  await page.locator("#password").fill("different-recovery-password");
-  await page.locator("#confirm").fill("different-recovery-password");
+  assert.equal(await page.locator("#password").isVisible(),false);
+  assert.equal(await page.locator("#finish").isDisabled(),true);
+  const [download]=await Promise.all([page.waitForEvent("download"),page.locator("#download-kit").click()]);
+  assert.equal(download.suggestedFilename(),"terabeckup-recovery.json");
+  const kit=JSON.parse(fs.readFileSync(await download.path(),"utf8"));
+  assert.equal(kit.format,"terabeckup-recovery-v1");
+  assert.match(kit.repository,/^rclone:terabox:TeraBeckup\/[a-f0-9]{32}$/);
+  assert.match(kit.restic_password,/^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(kit.restic_password,"synthetic-local-password");
+  await page.locator("#kit-saved").check();
   await page.locator("#finish").click();
   await text("connection","Connected");
   assert.equal(await page.locator("#app").isVisible(),true);
@@ -31,7 +40,7 @@ async function main(){
   await page.locator("#login-form button").click();
   await text("connection","Connected");
   assert.deepEqual(errors,[]);
-  console.log("PASS create account, finish setup, automatically open dashboard and preserve session across reload");
+  console.log("PASS create account, export a separate recovery file, automatically open dashboard and preserve session across reload");
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

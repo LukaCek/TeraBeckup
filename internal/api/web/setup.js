@@ -1,7 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="",timer=null,busy=false,configured=false,staged=false,localMode=false,firstAccount=false;
+let token="",timer=null,busy=false,configured=false,staged=false,localMode=false,firstAccount=false,kitDownloaded=false;
 const tell=message=>{$("status").textContent=message;};
+function recoveryControls(){
+ $("download-kit").disabled=!localMode||!staged||busy||configured;
+ $("kit-saved").disabled=!localMode||!staged||!kitDownloaded||configured;
+ $("finish").disabled=!staged||busy||configured||(localMode&&(!kitDownloaded||!$("kit-saved").checked));
+}
 function clearQR(){$("qr").hidden=true;$("qr").removeAttribute("src");}
 async function request(path,method="GET",body){
  const res=await fetch(path,{method,headers:{...(localMode?{}:{Authorization:"Bearer "+token}),
@@ -12,7 +17,7 @@ async function request(path,method="GET",body){
 }
 function handle(error){
  if(error.status===401){
-  token="";$("steps").hidden=true;$("unlock").hidden=false;
+  token="";kitDownloaded=false;$("kit-saved").checked=false;recoveryControls();$("steps").hidden=true;$("unlock").hidden=false;
   $("password").value="";$("confirm").value="";
   tell(localMode?"Sign in again or check your username and password.":"Invalid API token.");return;
  }
@@ -31,7 +36,7 @@ async function openDashboard(){
 }
 function ready(){
  configured=true;clearQR();
- for(const id of ["start","cancel","finish","password","confirm"])$(id).disabled=true;
+ for(const id of ["start","cancel","finish","password","confirm","download-kit","kit-saved"])$(id).disabled=true;
  if(localMode)void openDashboard();else tell("Settings saved. No backup has run. Stop setup and start the backup engine with the generated engine.json.");
 }
 async function enrollment(action=""){
@@ -42,17 +47,17 @@ async function enrollment(action=""){
   const active=["starting","scan","verifying","canceling"].includes(result.state);
   staged=result.state==="staged";
   $("start").disabled=active||staged;$("cancel").disabled=!active;
-  $("finish").disabled=!staged;
+
   clearQR();
   if(result.state==="scan"&&result.qr_png){
    $("qr").src="data:image/png;base64,"+result.qr_png;$("qr").hidden=false;
   }
   tell(({idle:"Start QR login to connect TeraBox.",scan:"Scan and confirm in your TeraBox app.",
-   staged:"TeraBox verified. Choose and save your recovery password.",
+   staged:localMode?"TeraBox verified. Download your recovery file.":"TeraBox verified. Choose and save your recovery password.",
    failed:"TeraBox verification failed. You can try again.",canceled_or_expired:"QR login canceled or expired."})[result.state]||"Waiting for TeraBox…");
   if(active)timer=setTimeout(()=>enrollment(),2500);
  }catch(e){clearQR();$("finish").disabled=true;$("start").disabled=false;handle(e);}
- finally{busy=false;}
+ finally{busy=false;recoveryControls();}
 }
 async function showSetup(){
  const state=await request("/v1/setup");
@@ -79,18 +84,40 @@ $("unlock").addEventListener("submit",async e=>{
 });
 $("start").addEventListener("click",()=>enrollment("start"));
 $("cancel").addEventListener("click",()=>enrollment("cancel"));
+$("kit-saved").addEventListener("change",recoveryControls);
+$("download-kit").addEventListener("click",async()=>{
+ if(!localMode||!token||!staged||busy||configured)return;
+ busy=true;recoveryControls();
+ try{
+  const kit=await request("/v1/setup/recovery-kit","POST",{});
+  if(kit.format!=="terabeckup-recovery-v1")throw Error("Recovery file format is not supported.");
+  const url=URL.createObjectURL(new Blob([JSON.stringify(kit,null,2)+"\n"],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download="terabeckup-recovery.json";
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  kitDownloaded=true;
+  tell("Save your recovery file somewhere private outside the NAS, then confirm below.");
+ }catch(e){handle(e);}
+ finally{busy=false;recoveryControls();}
+});
 $("save").addEventListener("submit",async e=>{
  e.preventDefault();if(!token||busy||configured||!staged)return;
- const password=$("password").value;
- if(password!==$("confirm").value){tell("Passwords do not match.");return;}
- if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
- busy=true;$("finish").disabled=true;$("password").value="";$("confirm").value="";
- try{await request("/v1/setup","POST",{password});ready();}
+ let payload;
+ if(localMode){
+  if(!kitDownloaded||!$("kit-saved").checked)return;
+  payload={confirm_recovery_saved:true};
+ }else{
+  const password=$("password").value;
+  if(password!==$("confirm").value){tell("Passwords do not match.");return;}
+  if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
+  payload={password};$("password").value="";$("confirm").value="";
+ }
+ busy=true;recoveryControls();
+ try{await request("/v1/setup","POST",payload);ready();}
  catch(e){
   try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
   if(localMode){try{if((await request("/v1/session")).stage==="dashboard"){location.replace("/");return;}}catch{}}
-  handle(e);$("finish").disabled=!token;
- }finally{busy=false;}
+  handle(e);
+ }finally{busy=false;recoveryControls();}
 });
 
 (async function resumeLocalSetup(){
@@ -98,6 +125,9 @@ $("save").addEventListener("submit",async e=>{
  try{
   const state=await request("/v1/session");
   localMode=true;firstAccount=!state.configured;
+  $("generated-recovery").hidden=false;$("manual-recovery").hidden=true;
+  $("password").required=false;$("confirm").required=false;
+  recoveryControls();
   $("account-name-field").hidden=false;$("account-name").required=true;
   $("token").autocomplete=firstAccount?"new-password":"current-password";
   $("token").minLength=16;$("token").maxLength=128;

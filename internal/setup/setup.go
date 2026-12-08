@@ -81,6 +81,14 @@ func (s *Service) Save(password string) error {
 			return ErrInput
 		}
 	}
+	location, err := freshLocation()
+	if err != nil {
+		return err
+	}
+	return s.save(password, location)
+}
+
+func (s *Service) canPrepare() error {
 	for _, name := range []string{configName, passwordName} {
 		if _, err := os.Lstat(filepath.Join(s.dir, name)); !errors.Is(err, os.ErrNotExist) {
 			return ErrExists
@@ -90,12 +98,24 @@ func (s *Service) Save(password string) error {
 	if _, err := os.Lstat(enrolled); err != nil {
 		return ErrEnrollment
 	}
+	return nil
+}
+
+func freshLocation() (string, error) {
 	suffix := make([]byte, 16)
 	if _, err := rand.Read(suffix); err != nil {
+		return "", err
+	}
+	return "rclone:terabox:TeraBeckup/" + hex.EncodeToString(suffix), nil
+}
+
+func (s *Service) save(password, location string) error {
+	if err := s.canPrepare(); err != nil {
 		return err
 	}
+	enrolled := filepath.Join(s.dir, "enrollment", "terabox-enrolled.conf")
 	cfg := config.Config{Version: 1, TokenFile: s.plan.TokenFile, TrueNAS: s.plan.TrueNAS, Repositories: []repository.Config{{
-		ID: "backup", Location: "rclone:terabox:TeraBeckup/" + hex.EncodeToString(suffix), RcloneConfig: enrolled,
+		ID: "backup", Location: location, RcloneConfig: enrolled,
 		PasswordFile: filepath.Join(s.dir, passwordName), SourceRoots: []string{s.plan.Source}, RestoreRoot: s.plan.RestoreRoot,
 	}}}
 	data, err := json.MarshalIndent(cfg, "", "  ")

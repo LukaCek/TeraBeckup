@@ -137,3 +137,72 @@ func TestSetupConcurrentSaveDoesNotOverwrite(t *testing.T) {
 		t.Fatalf("saved=%d blocked=%d", saved, blocked)
 	}
 }
+
+func TestGeneratedRecoveryIsRequiredAndStable(t *testing.T) {
+	root := t.TempDir()
+	state, source, restore := filepath.Join(root, "state"), filepath.Join(root, "source"), filepath.Join(root, "restore")
+	for _, p := range []string{state, source, restore, filepath.Join(state, "enrollment")} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokenFile := filepath.Join(root, "api.token")
+	if err := os.WriteFile(tokenFile, []byte(testToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan := config.SetupPlan{Version: 1, TokenFile: tokenFile, Source: source, RestoreRoot: restore}
+	wizard, err := wizardsetup.New(state, "/usr/bin/restic", "/usr/local/bin/rclone", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(state, "enrollment", "terabox-enrolled.conf"), []byte("[terabox]\n# CI synthetic session\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := enrollment.New(state, "/unused-test-helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewSetup(context.Background(), wizard, m, testToken, SetupOptions{GeneratedRecovery: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(t, h, "POST", "/v1/setup/recovery-kit", "", "{}", 401)
+	request(t, h, "POST", "/v1/setup", testToken, `{"confirm_recovery_saved":true}`, 409)
+	var kit, afterRestart wizardsetup.RecoveryKit
+	b := request(t, h, "POST", "/v1/setup/recovery-kit", testToken, "{}", 200)
+	if json.Unmarshal(b, &kit) != nil || kit.Format != "terabeckup-recovery-v1" || len(kit.Password) != 43 {
+		t.Fatal("invalid recovery file")
+	}
+	if strings.Contains(string(b), "synthetic session") || strings.Contains(string(b), testToken) {
+		t.Fatal("unrelated credential in recovery export")
+	}
+	fresh, err := wizardsetup.New(state, "/usr/bin/restic", "/usr/local/bin/rclone", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err = NewSetup(context.Background(), fresh, m, testToken, SetupOptions{GeneratedRecovery: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(request(t, h, "POST", "/v1/setup/recovery-kit", testToken, "{}", 200), &afterRestart) != nil || kit != afterRestart {
+		t.Fatal("a restart invalidated the downloaded file")
+	}
+	request(t, h, "POST", "/v1/setup", testToken, `{"confirm_recovery_saved":false}`, 409)
+	request(t, h, "POST", "/v1/setup", testToken, `{"password":"manual-is-not-allowed"}`, 400)
+	output := request(t, h, "POST", "/v1/setup", testToken, `{"confirm_recovery_saved":true}`, 201)
+	if strings.Contains(string(output), kit.Password) {
+		t.Fatal("setup response leaked recovery key")
+	}
+	cfg, _, err := config.Load(filepath.Join(state, "engine.json"), state)
+	if err != nil || len(cfg.Repositories) != 1 || cfg.Repositories[0].Location != kit.Repository {
+		t.Fatal("recovery file points to the wrong repository")
+	}
+	saved, err := os.ReadFile(cfg.Repositories[0].PasswordFile)
+	if err != nil || strings.TrimSpace(string(saved)) != kit.Password {
+		t.Fatal("downloaded key differs from the engine key")
+	}
+	request(t, h, "POST", "/v1/setup/recovery-kit", testToken, "{}", 409)
+	if _, err = os.Stat(filepath.Join(state, "recovery-kit.pending.json")); !os.IsNotExist(err) {
+		t.Fatal("temporary export not removed")
+	}
+}

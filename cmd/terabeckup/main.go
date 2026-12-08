@@ -59,9 +59,9 @@ func run(ctx context.Context,args []string)error{
   wizard,err:=setup.New(*dir,*restic,*rclone,plan);if err!=nil{return err}
   ctx,stop:=context.WithCancel(ctx);defer stop()
   m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
-  var afterSave []func()
-  if *localAccount{afterSave=append(afterSave,stop)}
-  h,err:=api.NewSetup(ctx,wizard,m,token,afterSave...);if err!=nil{return err}
+  var setupOpts api.SetupOptions
+  if *localAccount{setupOpts=api.SetupOptions{GeneratedRecovery:true,OnSaved:stop}}
+  h,err:=api.NewSetup(ctx,wizard,m,token,setupOpts);if err!=nil{return err}
   if *localAccount{h,err=api.WithLocalAccount(*dir,token,"setup",h);if err!=nil{return err}}
   return serveSetup(ctx,*listen,h)
  }
