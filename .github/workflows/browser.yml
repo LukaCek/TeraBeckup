@@ -1,7 +1,7 @@
 name: Browser integration
 on:
   push:
-    branches: [main, "phase-4/**"]
+    branches: [main, "phase-4/**", "phase-5/**"]
   pull_request:
   workflow_dispatch:
 permissions:
