@@ -39,6 +39,7 @@ type localSession struct {
 type accountHandler struct {
 	dir, token, stage string
 	next              http.Handler
+	onSetupLogin      func(string) error
 	mu                sync.Mutex
 	tries             int
 	since             time.Time
@@ -46,7 +47,7 @@ type accountHandler struct {
 
 // WithLocalAccount bridges an authenticated browser session to the existing
 // internal bearer API without returning the internal bearer to JavaScript.
-func WithLocalAccount(dir, token, stage string, next http.Handler) (http.Handler, error) {
+func WithLocalAccount(dir, token, stage string, next http.Handler, onSetupLogin ...func(string) error) (http.Handler, error) {
 	if !tokenPattern.MatchString(token) || (stage != "setup" && stage != "dashboard") {
 		return nil, errors.New("invalid local account configuration")
 	}
@@ -58,7 +59,14 @@ func WithLocalAccount(dir, token, stage string, next http.Handler) (http.Handler
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("invalid private account state directory")
 	}
-	return &accountHandler{dir: abs, token: token, stage: stage, next: next}, nil
+	a := &accountHandler{dir: abs, token: token, stage: stage, next: next}
+	if len(onSetupLogin) > 1 || (stage != "setup" && len(onSetupLogin) > 0) {
+		return nil, errors.New("invalid account setup hook")
+	}
+	if len(onSetupLogin) == 1 {
+		a.onSetupLogin = onSetupLogin[0]
+	}
+	return a, nil
 }
 
 // Browsers provide Origin for state-changing requests. Bind those requests to
@@ -231,6 +239,10 @@ func (a *accountHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail(w, 401, "invalid_local_credentials")
 				return
 			}
+		}
+		if a.onSetupLogin != nil && a.onSetupLogin(supplied.Password) != nil {
+			fail(w, 503, "account_repository_unavailable")
+			return
 		}
 		if a.signIn(w, r) != nil {
 			fail(w, 503, "session_unavailable")

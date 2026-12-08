@@ -36,11 +36,19 @@ func run(ctx context.Context,args []string)error{
 	allowNonLoopback:=flags.Bool("allow-non-loopback",false,"allow HTTP inside isolated Docker network; never expose publicly")
 	restic:=flags.String("restic","/usr/bin/restic","trusted Restic executable")
 	rclone:=flags.String("rclone","/usr/local/bin/rclone","trusted rclone executable")
-	jobID:=flags.Int64("job-id",0,"abandoned job ID for offline recovery")
+	accountRepo:=flags.String("account-repo","","account-v1 repository locator for independent recovery")
+ recoveryRclone:=flags.String("rclone-config","","private rclone configuration for the original TeraBox account")
+ recoveryRoot:=flags.String("restore-root","","existing safe directory for independent restores")
+ recoverySnapshot:=flags.String("snapshot","","full snapshot ID to restore; omit to list snapshots")
+ recoveryFolder:=flags.String("restore-folder","","new folder name below -restore-root")
+ jobID:=flags.Int64("job-id",0,"abandoned job ID for offline recovery")
 	confirmed:=flags.Bool("confirm-exclusive",false,"operator verified old/external processes are stopped")
 	if err:=flags.Parse(args);err!=nil{return err}
-	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|setup|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
+	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|setup|account-restore|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
 	cmd:=flags.Arg(0)
+ if cmd=="account-restore"{
+  return recoverAccount(ctx,*accountRepo,*recoveryRclone,*recoveryRoot,*recoverySnapshot,*recoveryFolder,*restic,*rclone,os.Stdin,os.Stdout)
+ }
 	if cmd=="truenas-discover"{
 		if *nasConfig==""{return errors.New("truenas-discover requires -nas-config")}
 		c,err:=config.LoadNASConnection(*nasConfig);if err!=nil{return err}
@@ -59,10 +67,10 @@ func run(ctx context.Context,args []string)error{
   wizard,err:=setup.New(*dir,*restic,*rclone,plan);if err!=nil{return err}
   ctx,stop:=context.WithCancel(ctx);defer stop()
   m,err:=enrollment.New(*dir,"/usr/local/bin/terabox-web-login");if err!=nil{return err}
-  var afterSave []func()
-  if *localAccount{afterSave=append(afterSave,stop)}
-  h,err:=api.NewSetup(ctx,wizard,m,token,afterSave...);if err!=nil{return err}
-  if *localAccount{h,err=api.WithLocalAccount(*dir,token,"setup",h);if err!=nil{return err}}
+  var setupOpts api.SetupOptions
+  if *localAccount{setupOpts=api.SetupOptions{AccountRecovery:true,OnSaved:stop}}
+  h,err:=api.NewSetup(ctx,wizard,m,token,setupOpts);if err!=nil{return err}
+  if *localAccount{h,err=api.WithLocalAccount(*dir,token,"setup",h,wizard.BindAccount);if err!=nil{return err}}
   return serveSetup(ctx,*listen,h)
  }
 	if cmd!="init-state"&&cmd!="jobs"&&cmd!="serve"&&cmd!="recover-offline"&&cmd!="truenas-pending"&&cmd!="truenas-reconcile"{return errors.New("unknown command")}

@@ -15,8 +15,8 @@ async function main(){
   await page.locator("#token").fill("synthetic-local-password");
   await page.locator("#unlock-submit").click();
   await text("status","TeraBox verified");
-  await page.locator("#password").fill("different-recovery-password");
-  await page.locator("#confirm").fill("different-recovery-password");
+  assert.equal(await page.locator("#password").isVisible(),false);
+  assert.match(await page.locator("#account-recovery-note").textContent(),/do not need a second password/);
   await page.locator("#finish").click();
   await text("connection","Connected");
   assert.equal(await page.locator("#app").isVisible(),true);

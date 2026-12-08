@@ -81,21 +81,30 @@ func (s *Service) Save(password string) error {
 			return ErrInput
 		}
 	}
+	suffix := make([]byte, 16)
+	rand.Read(suffix)
+	return s.save(password, "rclone:terabox:TeraBeckup/"+hex.EncodeToString(suffix))
+}
+
+func (s *Service) unconfigured() error {
 	for _, name := range []string{configName, passwordName} {
 		if _, err := os.Lstat(filepath.Join(s.dir, name)); !errors.Is(err, os.ErrNotExist) {
 			return ErrExists
 		}
 	}
+	return nil
+}
+
+func (s *Service) save(password, location string) error {
+	if err := s.unconfigured(); err != nil {
+		return err
+	}
 	enrolled := filepath.Join(s.dir, "enrollment", "terabox-enrolled.conf")
 	if _, err := os.Lstat(enrolled); err != nil {
 		return ErrEnrollment
 	}
-	suffix := make([]byte, 16)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
 	cfg := config.Config{Version: 1, TokenFile: s.plan.TokenFile, TrueNAS: s.plan.TrueNAS, Repositories: []repository.Config{{
-		ID: "backup", Location: "rclone:terabox:TeraBeckup/" + hex.EncodeToString(suffix), RcloneConfig: enrolled,
+		ID: "backup", Location: location, RcloneConfig: enrolled,
 		PasswordFile: filepath.Join(s.dir, passwordName), SourceRoots: []string{s.plan.Source}, RestoreRoot: s.plan.RestoreRoot,
 	}}}
 	data, err := json.MarshalIndent(cfg, "", "  ")

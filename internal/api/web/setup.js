@@ -48,7 +48,7 @@ async function enrollment(action=""){
    $("qr").src="data:image/png;base64,"+result.qr_png;$("qr").hidden=false;
   }
   tell(({idle:"Start QR login to connect TeraBox.",scan:"Scan and confirm in your TeraBox app.",
-   staged:"TeraBox verified. Choose and save your recovery password.",
+   staged:localMode?"TeraBox verified. Save settings to open the dashboard.":"TeraBox verified. Choose and save your recovery password.",
    failed:"TeraBox verification failed. You can try again.",canceled_or_expired:"QR login canceled or expired."})[result.state]||"Waiting for TeraBox…");
   if(active)timer=setTimeout(()=>enrollment(),2500);
  }catch(e){clearQR();$("finish").disabled=true;$("start").disabled=false;handle(e);}
@@ -81,11 +81,15 @@ $("start").addEventListener("click",()=>enrollment("start"));
 $("cancel").addEventListener("click",()=>enrollment("cancel"));
 $("save").addEventListener("submit",async e=>{
  e.preventDefault();if(!token||busy||configured||!staged)return;
- const password=$("password").value;
- if(password!==$("confirm").value){tell("Passwords do not match.");return;}
- if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
- busy=true;$("finish").disabled=true;$("password").value="";$("confirm").value="";
- try{await request("/v1/setup","POST",{password});ready();}
+ let payload={};
+ if(!localMode){
+  const password=$("password").value;
+  if(password!==$("confirm").value){tell("Passwords do not match.");return;}
+  if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
+  payload={password};$("password").value="";$("confirm").value="";
+ }
+ busy=true;$("finish").disabled=true;
+ try{await request("/v1/setup","POST",payload);ready();}
  catch(e){
   try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
   if(localMode){try{if((await request("/v1/session")).stage==="dashboard"){location.replace("/");return;}}catch{}}
@@ -98,6 +102,8 @@ $("save").addEventListener("submit",async e=>{
  try{
   const state=await request("/v1/session");
   localMode=true;firstAccount=!state.configured;
+  $("account-recovery-note").hidden=false;$("manual-recovery").hidden=true;
+  $("password").required=false;$("confirm").required=false;
   $("account-name-field").hidden=false;$("account-name").required=true;
   $("token").autocomplete=firstAccount?"new-password":"current-password";
   $("token").minLength=16;$("token").maxLength=128;

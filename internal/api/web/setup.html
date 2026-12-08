@@ -21,11 +21,16 @@
 </section>
 <section class="panel">
 <h2>3. Save settings</h2>
+
+<form id="save">
+<p id="account-recovery-note" hidden>Keep the original password for this TeraBeckup account in your password manager. It unlocks the backups created by this installation. You'll also need access to the same TeraBox account to recover. You do not need a second password or a recovery file.</p>
+<div id="manual-recovery">
 <p>Save a unique recovery password outside the NAS before continuing. Use at least 16 characters, without spaces.</p>
-<form id="save"><label for="password">Recovery password</label>
+<label for="password">Recovery password</label>
 <input id="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
 <label for="confirm">Repeat recovery password</label>
 <input id="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+</div>
 <button id="finish" disabled>Save settings</button></form>
 </section>
 </div>
