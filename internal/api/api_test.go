@@ -104,8 +104,14 @@ func TestAPIResticRoundTrip(t *testing.T){
 	run(store.Spec{Repository:"test",Kind:store.Init})
 	j:=run(store.Spec{Repository:"test",Kind:store.Backup,Source:f.c.SourceRoots[0]})
 	if !store.ValidSnapshot(j.OutputSnapshot){t.Fatalf("invalid backup snapshot: %+v",j)}
+	request(t,f.h,"GET","/v1/repositories/test/snapshots","","",401)
+	var before store.SnapshotCatalog
+	if err:=json.Unmarshal(call("GET","/v1/repositories/test/snapshots",nil,200),&before);err!=nil||before.JobID!=0||len(before.Entries)!=0{t.Fatal(before,err)}
+	catalogJob:=run(store.Spec{Repository:"test",Kind:store.Catalog})
+	var catalog store.SnapshotCatalog
+	if err:=json.Unmarshal(call("GET","/v1/repositories/test/snapshots",nil,200),&catalog);err!=nil||catalog.JobID!=catalogJob.ID||len(catalog.Entries)!=1||catalog.Entries[0].ID!=j.OutputSnapshot{t.Fatal(catalog,err)}
 	target:=filepath.Join(f.c.RestoreRoot,"new")
-	run(store.Spec{Repository:"test",Kind:store.Restore,Snapshot:j.OutputSnapshot,Target:target})
+	run(store.Spec{Repository:"test",Kind:store.Restore,Snapshot:catalog.Entries[0].ID,Target:target})
 	got,err:=os.ReadFile(filepath.Join(target,strings.TrimPrefix(f.c.SourceRoots[0],"/"),"test.txt"));if err!=nil||!bytes.Equal(got,want){t.Fatalf("restore: %q %v",got,err)}
 	run(store.Spec{Repository:"test",Kind:store.Check})
 }

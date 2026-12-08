@@ -43,7 +43,7 @@ function renderJobs(id,jobs){
  table(id,["ID","Repository","Operation","State","Progress","Created","Result","Action"],jobs.map(j=>[j.id,j.spec.repository,j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),j.result_code||"—",cancelButton(j)]),"No jobs to display.");
 }
 function lock(message=""){
- generation++;token="";refreshing=false;rateTracker.clear();put("last-refresh","Not connected.");clearControls();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
+ generation++;token="";refreshing=false;rateTracker.clear();put("last-refresh","Not connected.");clearControls();clearRestore();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
  $("app").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("token").value="";
  put("connection","Disconnected");put("login-error",message);put("notice","");
  for(const id of ["active-jobs","jobs","repositories","blocks","schedules","nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();
@@ -58,6 +58,8 @@ async function refresh(){
   rateTracker.update(jobs,Date.now());
   put("last-refresh","Updated "+new Date().toLocaleTimeString());
   renderControls(repos,schedules,blocks);
+  updateRestoreRepos();
+  watchCatalogJob(jobs);
   put("repo-count",repos.length);put("running-count",jobs.filter(j=>j.state==="running").length);put("queued-count",jobs.filter(j=>j.state==="queued").length);put("block-count",blocks.length);
   const last=jobs.find(j=>j.spec.kind==="backup"&&j.state==="succeeded");put("last-backup",last?last.spec.repository+" · "+date(last.finished_at_ms):"No successful backup in recent history.");
   renderJobs("active-jobs",jobs.filter(j=>["running","queued"].includes(j.state)));renderJobs("jobs",jobs);
@@ -135,6 +137,7 @@ function sources(prefix,preferred){
  updateActions();
 }
 function updateActions(){
+ updateRestoreActions();
  $("backup-submit").disabled=!token||writing||!controlsFresh||!$("backup-repo").value||!$("backup-source").value||blockedRepos.has($("backup-repo").value);
  $("schedule-submit").disabled=!token||writing||!controlsFresh||!$("schedule-repo").value||!$("schedule-source").value||($("schedule-enabled").checked&&blockedRepos.has($("schedule-repo").value));
 }
@@ -212,4 +215,67 @@ $("schedule-form").addEventListener("submit",async e=>{
   resetSchedule();put("schedule-message","Schedule "+id+" saved.");
  }
 });
+let catalog=null,catalogLoading=false,catalogRequest=0,catalogJob=null;
+function clearRestore(){
+ catalogRequest++;catalog=null;catalogJob=null;catalogLoading=false;options("restore-repo",[]);options("restore-snapshot",[]);
+ $("catalog-rows").replaceChildren();$("restore-folder").value="";put("catalog-message","");put("restore-message","");put("restore-target","");
+ updateRestoreActions();
+}
+function updateRestoreRepos(){
+ const before=$("restore-repo").value;
+ options("restore-repo",approved.map(r=>r.id));
+ if(before!==$("restore-repo").value){catalog=null;catalogJob=null;catalogRequest++;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();put("catalog-message","");}
+ updateRestoreActions();
+}
+function restoreTarget(){
+ const repo=approved.find(r=>r.id===$("restore-repo").value),folder=$("restore-folder").value;
+ return repo&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(folder)?repo.restore_root+"/"+folder:"";
+}
+function updateRestoreActions(){
+ const repo=$("restore-repo").value,selected=$("restore-snapshot").value;
+ const blocked=!token||writing||!controlsFresh||!repo||blockedRepos.has(repo);
+ $("catalog-refresh").disabled=blocked||!!catalogJob||catalogLoading;
+ $("catalog-load").disabled=!token||!repo||catalogLoading;
+ const target=restoreTarget();put("restore-target",target?"Destination: "+target:"Enter a new folder name.");
+ $("restore-submit").disabled=blocked||catalogLoading||!!catalogJob||!target||!catalog||catalog.repository!==repo||!catalog.entries.some(s=>s.id===selected);
+}
+async function loadCatalog(){
+ const repo=$("restore-repo").value;
+ if(!token||!repo)return;
+ const seq=generation,req=++catalogRequest;catalogLoading=true;updateRestoreActions();
+ try{
+  const c=await request("/v1/repositories/"+encodeURIComponent(repo)+"/snapshots");
+  if(seq!==generation||req!==catalogRequest||repo!==$("restore-repo").value)return;
+  catalog=c;
+  options("restore-snapshot",c.entries.map(x=>x.id));
+  table("catalog-rows",["Snapshot ID","Created"],c.entries.map(s=>[s.id,new Date(s.time).toLocaleString()]),"No snapshots in last inventory.");
+  put("catalog-message",c.captured_at_ms?"Last successful inventory: "+date(c.captured_at_ms):"No saved inventory. Queue a refresh first.");
+ }catch(e){if(seq===generation&&req===catalogRequest){catalog=null;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();if(e.status===401)lock(e.message);else put("catalog-message",e.message);}}
+ finally{if(seq===generation&&req===catalogRequest){catalogLoading=false;updateRestoreActions();}}
+}
+function watchCatalogJob(jobs){
+ if(!catalogJob)return;
+ const j=jobs.find(x=>x.id===catalogJob.id);
+ if(!j)return;
+ if(j.state==="queued"||j.state==="running"){put("catalog-message","Inventory job #"+j.id+" "+j.state);return;}
+ catalogJob=null;
+ if(j.state==="succeeded"){void loadCatalog();}else{catalog=null;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();put("catalog-message","Inventory failed or canceled. Refresh requires a healthy, unblocked repository.");}
+ updateRestoreActions();
+}
+$("restore-repo").addEventListener("change",()=>{catalog=null;catalogJob=null;catalogRequest++;catalogLoading=false;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();put("catalog-message","");put("restore-message","");void loadCatalog();updateRestoreActions();});
+$("restore-snapshot").addEventListener("change",updateRestoreActions);
+$("restore-folder").addEventListener("input",updateRestoreActions);
+$("catalog-load").addEventListener("click",loadCatalog);
+$("catalog-refresh").addEventListener("click",async()=>{
+ const repository=$("restore-repo").value;if(!repository||writing||!controlsFresh||blockedRepos.has(repository)||catalogJob)return;
+ await mutate("/v1/jobs","POST",{repository,kind:"catalog"},"catalog-message",j=>{if($("restore-repo").value===repository){catalogJob={id:j.id};catalog=null;options("restore-snapshot",[]);$("catalog-rows").replaceChildren();}return "Inventory job #"+j.id+" queued.";});
+});
+$("restore-form").addEventListener("submit",async e=>{
+ e.preventDefault();const repository=$("restore-repo").value,snapshot=$("restore-snapshot").value,target=restoreTarget();
+ if(writing||!controlsFresh||blockedRepos.has(repository)||!target||!catalog||catalog.repository!==repository||!catalog.entries.some(s=>s.id===snapshot))return;
+ if(!confirm("Restore snapshot "+snapshot+" into new folder "+target+"?"))return;
+ await mutate("/v1/jobs","POST",{repository,kind:"restore",snapshot,target},"restore-message",j=>"Restore job #"+j.id+" queued. Check job history for the final outcome.");
+});
+updateRestoreActions();
+
 resetSchedule();

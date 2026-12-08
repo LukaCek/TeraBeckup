@@ -150,6 +150,8 @@ func (m *Manager) arguments(j store.Job) ([]string,error) {
 		return append(args,"backup","--json","--host","terabeckup-"+m.config.ID,"--tag",fmt.Sprintf("job-%d",j.ID),"--",j.Spec.Source),nil
 	case store.Check:
 		return append(args,"check","--read-data"),nil
+	case store.Catalog:
+		return append(args,"snapshots","--json"),nil
 	case store.Restore:
 		if j.Spec.Target==m.config.RestoreRoot||!contains(m.config.RestoreRoot,j.Spec.Target){return nil,ErrUnsafePath}
 		if err:=newDirPath(j.Spec.Target);err!=nil{return nil,err}
@@ -206,6 +208,7 @@ func(m *Manager)run(ctx context.Context,j store.Job,output io.Writer,snapshotPat
 	if m.remote{cmd.Env=append(cmd.Env,"RCLONE_CONFIG="+m.config.RcloneConfig)}
 	cmd.Stdout=output
 	cmd.Stderr=output
+	if j.Spec.Kind==store.Catalog{cmd.Stderr=io.Discard}
 	cmd.SysProcAttr=&syscall.SysProcAttr{Setpgid:true}
 	cmd.WaitDelay=5*time.Second
 	if err:=ctx.Err();err!=nil{return err}
