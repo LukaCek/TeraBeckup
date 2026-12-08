@@ -1,0 +1,43 @@
+# Use only after the release checklist has confirmed healthy, isolated storage.
+# This application never needs access to a pool root or the Docker socket.
+services:
+  terabeckup:
+    image: ${TERABECKUP_IMAGE:?select the exact verified release-candidate image}
+    pull_policy: never
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m,mode=1777
+    stop_grace_period: 60s
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - type: bind
+        source: ${TB_STATE_DIR:?set an existing private directory on healthy storage}
+        target: /work
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TB_PLAN_FILE:?set an existing private setup plan on healthy storage}
+        target: /run/terabeckup/setup-plan.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TB_SOURCE_DIR:?set one approved filesystem dataset mountpoint}
+        target: ${TB_SOURCE_DIR:?use the same absolute path inside the container}
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rslave
+    command: ["terabeckup-appliance"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=3).close()"]
+      timeout: 5s
+      interval: 30s
+      retries: 3
+      start_period: 30s
