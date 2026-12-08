@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="",generation=0,refreshing=false,timer=null;
+let token="",generation=0,refreshing=false,timer=null,localMode=false;
 const rateTracker=new BackupRateTracker();
 const stateNames=new Set(["succeeded","failed","interrupted","running","queued","canceled","online","degraded","blocked","allowed"]);
 function put(id,value){$(id).textContent=String(value);}
@@ -20,7 +20,7 @@ function table(id,headers,rows,empty){
 async function request(path,secret=token,method="GET",body){
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
  try{
-  const res=await fetch(path,{method,headers:{Authorization:"Bearer "+secret,...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+  const res=await fetch(path,{method,headers:{...(localMode?{}:{Authorization:"Bearer "+secret}),...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:(localMode||path==="/v1/session")?"same-origin":"omit",redirect:"error",signal:controller.signal});
   if(!res.ok){const e=new Error(res.status===401?"Invalid or expired API token.":"Request failed (HTTP "+res.status+").");e.status=res.status;throw e;}
   return await res.json();
  }finally{clearTimeout(timeout);}
@@ -87,13 +87,28 @@ async function inspectNAS(){
  }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{for(const id of ["nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();put("nas-status",e.status===404?"TrueNAS mode is not configured.":"Storage information unavailable. "+e.message);}}}
  finally{$("nas-refresh").disabled=false;}
 }
+async function showDashboard(secret,seq){
+ if(seq!==generation)return;
+ token=secret;$("token").value="";$("login").hidden=true;$("app").hidden=false;$("logout").hidden=false;
+ await refresh();if(token&&seq===generation)timer=setInterval(refresh,5000);
+}
 $("login-form").addEventListener("submit",async e=>{
- e.preventDefault();const secret=$("token").value.trim();const seq=++generation;const button=e.currentTarget.querySelector("button");button.disabled=true;put("login-error","");
- try{await request("/v1/health",secret);if(seq!==generation)return;token=secret;$("token").value="";$("login").hidden=true;$("app").hidden=false;$("logout").hidden=false;await refresh();if(token&&seq===generation)timer=setInterval(refresh,5000);}
- catch(err){if(seq===generation)lock(err.message);}
+ e.preventDefault();const secret=$("token").value;const seq=++generation;
+ const button=e.currentTarget.querySelector("button");button.disabled=true;put("login-error","");
+ try{
+  if(localMode){
+   await request("/v1/session/login","","POST",{username:$("account-name").value,password:secret});
+   await showDashboard("session",seq);
+  }else{
+   await request("/v1/health",secret.trim());await showDashboard(secret.trim(),seq);
+  }
+ }catch(err){if(seq===generation)lock(localMode?"Sign in failed. Check your username and password.":err.message);}
  finally{button.disabled=false;}
 });
-$("logout").addEventListener("click",()=>lock());
+$("logout").addEventListener("click",async()=>{
+ if(localMode){try{await request("/v1/session/logout","","POST");}catch{put("notice","Sign out failed. Try again.");return;}}
+ lock();
+});
 $("refresh").addEventListener("click",refresh);
 $("nas-refresh").addEventListener("click",inspectNAS);
 for(const button of document.querySelectorAll("nav button"))button.addEventListener("click",()=>{
@@ -286,3 +301,18 @@ $("restore-form").addEventListener("submit",async e=>{
 updateRestoreActions();
 
 resetSchedule();
+
+(async function resumeLocalDashboard(){
+ const button=$("login-form").querySelector("button");button.disabled=true;
+ try{
+  const state=await request("/v1/session","");
+  localMode=true;
+  $("account-name-field").hidden=false;$("account-name").required=true;
+  $("token").autocomplete="current-password";$("token").minLength=16;
+  put("login-title","Sign in");put("login-label","Local account password");
+  put("login-description","Sign in to your local TeraBeckup account.");
+  button.textContent="Sign in";$("logout").textContent="Sign out";
+  if(state.authenticated)await showDashboard("session",++generation);
+ }catch(e){if(localMode)lock(e.message);}
+ finally{button.disabled=false;}
+})();

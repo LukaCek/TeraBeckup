@@ -3,6 +3,8 @@ package config
 
 import (
 	"bytes"
+ "crypto/rand"
+ "encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -89,11 +91,43 @@ type SetupPlan struct {
 }
 
 func LoadSetupPlan(path string) (SetupPlan, string, error) {
- var p SetupPlan
- abs,err:=filepath.Abs(path);if err!=nil{return p,"",err}
- b,err:=privateRead(abs,64*1024);if err!=nil{return p,"",err}
- d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
- if d.Decode(&p)!=nil||d.Decode(new(any))!=io.EOF||p.Version!=1{return p,"",errors.New("invalid setup plan")}
+ p,err:=readSetupPlan(path)
+ if err!=nil{return p,"",err}
  token,err:=privateRead(p.TokenFile,256)
  return p,strings.TrimSpace(string(token)),err
+}
+
+func readSetupPlan(path string) (SetupPlan, error) {
+ var p SetupPlan
+ abs,err:=filepath.Abs(path);if err!=nil{return p,err}
+ b,err:=privateRead(abs,64*1024);if err!=nil{return p,err}
+ d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+ if d.Decode(&p)!=nil||d.Decode(new(any))!=io.EOF||p.Version!=1{return p,errors.New("invalid setup plan")}
+ return p,nil
+}
+
+// LoadLocalSetupPlan stores an internal API token beneath the private state
+// directory; the browser never needs to know this value.
+func LoadLocalSetupPlan(path,state string)(SetupPlan,string,error){
+ p,err:=readSetupPlan(path);if err!=nil{return p,"",err}
+ dir,err:=filepath.Abs(state);if err!=nil{return p,"",err}
+ if err=os.MkdirAll(dir,0700);err!=nil{return p,"",err}
+ real,err:=filepath.EvalSymlinks(dir)
+ info,e:=os.Lstat(dir)
+ if err!=nil||real!=dir||e!=nil||!info.IsDir()||info.Mode().Perm()&0077!=0{return p,"",errors.New("invalid private state dir")}
+ p.TokenFile=filepath.Join(dir,"internal-api.token")
+ b,err:=privateRead(p.TokenFile,256)
+ if err==nil{return p,strings.TrimSpace(string(b)),nil}
+ if !errors.Is(err,os.ErrNotExist){return p,"",err}
+ raw:=make([]byte,32);rand.Read(raw)
+ tok:=base64.RawURLEncoding.EncodeToString(raw)
+ f,err:=os.CreateTemp(dir,".internal-token-");if err!=nil{return p,"",err}
+ defer os.Remove(f.Name())
+ _,err=f.WriteString(tok+"\n")
+ if err==nil{err=f.Sync()}
+ if e:=f.Close();err==nil{err=e}
+ if err!=nil{return p,"",err}
+ if err=os.Link(f.Name(),p.TokenFile);err!=nil{return p,"",err}
+ d,err:=os.Open(dir);if err!=nil{return p,"",err};defer d.Close()
+ return p,tok,d.Sync()
 }

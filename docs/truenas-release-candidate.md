@@ -23,8 +23,9 @@ backup to run.
    container. Confirm service-account permissions are minimal and do not
    bypass TLS certificate verification.
 4. Save the private setup plan from the included example, filling in the
-   exact dataset/mountpoint and current pool GUID. Its token/credentials must
-   use the corresponding in-container paths. Do not expose the API token,
+   exact dataset/mountpoint and current pool GUID. The app generates its
+   own private API token. TrueNAS credentials must use the corresponding
+   in-container paths. Do not expose the API token,
    TrueNAS key, TeraBox session, or Restic recovery password in chat, logs,
    command arguments or shared screenshots.
 
@@ -40,15 +41,16 @@ backup to run.
   `TERABECKUP_IMAGE`, `TB_STATE_DIR`, `TB_PLAN_FILE` and `TB_SOURCE_DIR`.
   No path may overlap a production pool or the restore/source paths. The
   selected dataset mount must show read-only with one-way propagation.
-  Only loopback port 18080 is bound. For remote access, use authorized
-  SSH forwarding or private HTTPS; never publish the unauthenticated
-  transport onto the LAN/internet.
-- Open the private setup page, unlock it, scan a real QR for a dedicated
-  test account, and store the Restic password independently of the NAS.
-  Saving settings does not create a repository or start a backup.
-  Restart only this container to start the engine using the generated
-  configuration. Do not enable schedules yet.
-- Explicitly initialize the new repository via authenticated API
+  Port 18080 binds to loopback by default. You can set `TB_BIND_ADDRESS`
+  for another interface. Use private HTTPS or a protected tunnel across
+  networks you do not trust; restrict access before the first account is
+  created, because the first visitor can claim a fresh app.
+- Open the private setup page and create the administrator account. Scan a
+  real QR for a dedicated test account and store the Restic password outside
+  the NAS. Saving settings starts the engine and opens the dashboard with
+  the same login. It does not create a repository or start a backup. Do not
+  enable schedules yet.
+- Explicitly initialize the new repository via browser-authenticated API
   `POST /v1/jobs` with `{"repository":"backup","kind":"init"}`.
   Then run one manual backup of the approved test dataset, list its snapshot,
   restore into a fresh isolated directory, and compare file hashes. Verify
