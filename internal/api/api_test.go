@@ -119,3 +119,25 @@ func TestTrueNASReadOnlyRoutes(t *testing.T){
 	request(t,h,"POST","/v1/truenas/pending",testToken,`{}`,405)
 	request(t,f.h,"GET","/v1/truenas/pending",testToken,"",404)
 }
+
+func TestDashboardJobAndScheduleSafety(t *testing.T){
+ f:=setup(t,"/usr/bin/restic")
+ spec:=store.Spec{Repository:"test",Kind:store.Backup,Source:f.c.SourceRoots[0]}
+ raw,_:=json.Marshal(spec)
+ request(t,f.h,"POST","/v1/jobs","",string(raw),401)
+ var j store.Job
+ if err:=json.Unmarshal(request(t,f.h,"POST","/v1/jobs",testToken,string(raw),202),&j);err!=nil||j.State!=store.Queued{t.Fatal(j,err)}
+ s:=store.Schedule{ID:"photos",Repository:"test",Source:spec.Source,IntervalMS:86400000,NextDueMS:time.Now().Add(time.Hour).UnixMilli(),Enabled:false}
+ b,_:=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos","",string(b),401)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ s.Enabled=true;s.Source="/etc";b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),400)
+ s.Source=spec.Source;b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ s.Enabled=false;b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ got,err:=f.s.Get(context.Background(),j.ID)
+ if err!=nil||got.State!=store.Queued{t.Fatal("schedule change must not cancel jobs",got,err)}
+ request(t,f.h,"POST",fmt.Sprintf("/v1/jobs/%d/cancel",j.ID),testToken,"",202)
+}
