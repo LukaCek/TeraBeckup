@@ -40,16 +40,23 @@
 <section class="panel" id="existing-panel" hidden>
 <h2>3. Open an existing backup</h2>
 <p>Choose the backup folder and unlock it with the original TeraBeckup password, not your new local password.</p>
-<button type="button" id="existing-refresh">Find backups in TeraBox</button>
 <form id="existing-form">
-<label for="existing-name">Backup folder</label>
-<input id="existing-name" list="existing-backups" placeholder="account-v1-…" required maxlength="43" pattern="account-v1-[0-9a-f]{32}">
-<datalist id="existing-backups"></datalist>
+<div id="existing-select-field">
+<label for="existing-select">Backup folder</label>
+<select id="existing-select" required><option value="">Select a backup…</option></select>
+</div>
+<button type="button" id="existing-refresh">Refresh list</button>
+<button type="button" id="existing-manual" aria-expanded="false" aria-controls="existing-manual-field">Enter folder name manually</button>
+<div id="existing-manual-field" hidden>
+<label for="existing-name">Exact folder name</label>
+<input id="existing-name" placeholder="account-v1-…" maxlength="43" pattern="account-v1-[0-9a-f]{32}" disabled>
+</div>
 <label for="existing-password">Original TeraBeckup password</label>
 <input id="existing-password" type="password" autocomplete="off" minlength="16" maxlength="128" required>
 <button id="existing-open">Open backup</button>
 </form>
 </section>
 </div>
+<div id="setup-progress" class="panel" role="status" hidden><progress aria-label="Opening backup"></progress><p id="setup-progress-text"></p></div>
 <p role="status" id="status"></p>
 </main></html>

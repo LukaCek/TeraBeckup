@@ -116,30 +116,52 @@ $("save").addEventListener("submit",async e=>{
  if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
  $("password").value="";$("confirm").value="";await saveSettings({password});
 });
+let manualFolder=false,progressTimer;
+function useManualFolder(on){
+ manualFolder=on;
+ $("existing-select-field").hidden=on;$("existing-select").disabled=on;$("existing-select").required=!on;
+ $("existing-manual-field").hidden=!on;$("existing-name").disabled=!on;$("existing-name").required=on;
+ $("existing-manual").setAttribute("aria-expanded",String(on));
+ $("existing-manual").textContent=on?"Choose from the list":"Enter folder name manually";
+}
+function showOpenProgress(message,slowMessage){
+ clearTimeout(progressTimer);$("setup-progress").hidden=false;$("setup-progress-text").textContent=message;
+ if(slowMessage)progressTimer=setTimeout(()=>$("setup-progress-text").textContent=slowMessage,8000);
+}
+function stopOpenProgress(){clearTimeout(progressTimer);$("setup-progress").hidden=true;}
+$("existing-manual").addEventListener("click",()=>{if(!busy&&!configured)useManualFolder(!manualFolder);});
 async function listExisting(){
  if(busy||configured||!staged||$("setup-mode").value!=="restore")return;
- busy=true;applyChoice();$("existing-refresh").disabled=true;$("existing-open").disabled=true;
+ busy=true;applyChoice();$("existing-refresh").disabled=true;$("existing-open").disabled=true;$("existing-manual").disabled=true;
  tell("Looking for your backups in TeraBox…");
  try{
   const names=await request("/v1/setup/existing-backups","GET",undefined,50000);
-  $("existing-backups").replaceChildren(...names.map(name=>{const el=document.createElement("option");el.value=name;return el;}));
-  if(names.length===1&&!$("existing-name").value)$("existing-name").value=names[0];
-  tell(names.length?"Choose a backup folder and enter its original password.":"No backup was found. If you know the original folder name, you can enter it.");
+  const select=$("existing-select"),previous=select.value;
+  select.replaceChildren(new Option("Select a backup…",""),...names.map(name=>new Option(name,name)));
+  if(names.length===1)select.value=names[0];else if(names.includes(previous))select.value=previous;
+  tell(names.length?"Choose a backup folder and enter its original password.":"No backups were listed. If you know the folder name, enter it manually.");
  }catch(e){if(e.status===401)handle(e);else tell("Could not list TeraBox folders. Retry or enter the original folder name.");}
- finally{busy=false;applyChoice();$("existing-refresh").disabled=false;$("existing-open").disabled=false;}
+ finally{busy=false;applyChoice();$("existing-refresh").disabled=false;$("existing-open").disabled=false;$("existing-manual").disabled=false;}
 }
 $("existing-refresh").addEventListener("click",()=>void listExisting());
 $("existing-form").addEventListener("submit",async e=>{
  e.preventDefault();if(!localMode||busy||configured||!staged||$("setup-mode").value!=="restore")return;
+ const name=$(manualFolder?"existing-name":"existing-select").value;
  const password=$("existing-password").value;$("existing-password").value="";
- busy=true;applyChoice();$("existing-open").disabled=true;$("existing-refresh").disabled=true;
- tell("Checking the original password and opening the backup…");
- try{await request("/v1/setup/open-backup","POST",{name:$("existing-name").value,password},85000);ready();}
+ busy=true;applyChoice();$("existing-open").disabled=true;$("existing-refresh").disabled=true;$("existing-manual").disabled=true;
+ $("existing-form").setAttribute("aria-busy","true");tell("");
+ showOpenProgress("Checking your password and opening the backup…","Still checking access with TeraBox. Keep this page open; no files are being restored yet.");
+ function opened(){showOpenProgress("Backup opened. Starting the dashboard…");ready();}
+ try{await request("/v1/setup/open-backup","POST",{name,password},85000);opened();}
  catch(e){
-  try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
+  try{if((await request("/v1/setup")).configured){opened();return;}}catch{}
   if(e.status===422)tell("Could not open this backup. Check the original password, folder and TeraBox account.");
   else handle(e);
- }finally{busy=false;applyChoice();$("existing-open").disabled=configured;$("existing-refresh").disabled=configured;}
+ }finally{
+  busy=false;applyChoice();$("existing-open").disabled=configured;$("existing-refresh").disabled=configured;$("existing-manual").disabled=configured;
+  $("existing-form").removeAttribute("aria-busy");
+  if(!configured)stopOpenProgress();
+ }
 });
 
 (async function resumeLocalSetup(){
