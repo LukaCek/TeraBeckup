@@ -43,9 +43,10 @@ func TestLocalAccountBootstrapAndSessionAcrossSetupHandoff(t *testing.T) {
 		}
 		return w
 	}
-	testCred := `{"username":"owner","password":"testing-only-admin-1234"}`
+	testCred := `{"username":"owner","password":"testing-only-admin-1234","confirmation":"testing-only-admin-1234"}`
 	get(setup, "POST", "/v1/session/bootstrap", "127.0.0.1:8080", "https://example.invalid", testCred, nil, 403)
 	get(setup, "GET", "/v1/setup", "127.0.0.1:8080", "", "", nil, 401)
+	get(setup, "POST", "/v1/session/bootstrap", "127.0.0.1:8080", "http://127.0.0.1:8080", `{"username":"owner","password":"testing-only-admin-1234","confirmation":"wrong-password-confirmation"}`, nil, 400)
 	first := get(setup, "POST", "/v1/session/bootstrap", "127.0.0.1:8080", "http://127.0.0.1:8080", testCred, nil, 200)
 	cookies := first.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
@@ -82,7 +83,7 @@ func TestBrowserCanUseNonLoopbackHostAndHTTPSProxyCookie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("POST", "http://box.example/v1/session/bootstrap", strings.NewReader(`{"username":"owner","password":"test-account-password"}`))
+	r := httptest.NewRequest("POST", "http://box.example/v1/session/bootstrap", strings.NewReader(`{"username":"owner","password":"test-account-password","confirmation":"test-account-password"}`))
 	r.Header.Set("Origin", "https://box.example")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

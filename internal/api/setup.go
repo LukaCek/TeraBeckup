@@ -72,6 +72,47 @@ func NewSetup(ctx context.Context, s *wizardsetup.Service, m *enrollment.Manager
 			fail(w, 500, "setup_save_failed")
 		}
 	})
+	if opts.AccountRecovery {
+		mux.HandleFunc("GET /v1/setup/existing-backups", func(w http.ResponseWriter, r *http.Request) {
+			if m.Status().State != "staged" {
+				fail(w, 409, "enrollment_required")
+				return
+			}
+			names, err := s.ExistingBackups(r.Context())
+			if err != nil {
+				fail(w, 409, "backup_list_unavailable")
+				return
+			}
+			respond(w, 200, names)
+		})
+		mux.HandleFunc("POST /v1/setup/open-backup", func(w http.ResponseWriter, r *http.Request) {
+			var input struct {
+				Name     string `json:"name"`
+				Password string `json:"password"`
+			}
+			if !decode(w, r, &input) {
+				return
+			}
+			if m.Status().State != "staged" {
+				fail(w, 409, "enrollment_required")
+				return
+			}
+			err := s.OpenExistingBackup(r.Context(), input.Name, input.Password)
+			switch {
+			case err == nil:
+				respond(w, 201, s.Status())
+				if opts.OnSaved != nil {
+					opts.OnSaved()
+				}
+			case errors.Is(err, wizardsetup.ErrExists):
+				fail(w, 409, "setup_already_configured")
+			case errors.Is(err, wizardsetup.ErrInput), errors.Is(err, wizardsetup.ErrRecoveryUnavailable):
+				fail(w, 422, "existing_backup_unavailable")
+			default:
+				fail(w, 500, "setup_save_failed")
+			}
+		})
+	}
 	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
 			w.Header().Set("Cache-Control", "no-store")

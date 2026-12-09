@@ -5,21 +5,25 @@
 <script src="/assets/setup.js" defer></script>
 <main>
 <h1>TeraBeckup initial setup</h1>
-<p>Configure one new backup repository. This page does not start a backup.</p>
+<p>Set up a new backup or open an existing one. Setup never starts a backup.</p>
 <section class="panel">
 <h2 id="unlock-title">1. Unlock setup</h2>
 <form id="unlock"><div id="account-name-field" hidden><label for="account-name">Username</label><input id="account-name" autocomplete="username" maxlength="40"></div><label id="unlock-label" for="token">Private API token</label>
-<input id="token" type="password" autocomplete="off" required><button id="unlock-submit">Unlock</button></form>
+<input id="token" type="password" autocomplete="off" required><div id="account-confirm-field" hidden><label for="account-confirm">Repeat local account password</label><input id="account-confirm" type="password" autocomplete="new-password" minlength="16" maxlength="128"></div><button id="unlock-submit">Unlock</button></form>
 </section>
 <div id="steps" hidden>
 <section class="panel">
 <h2>2. Connect TeraBox</h2>
 <p>Source: <code id="source"></code></p><p>Restore root: <code id="restore"></code></p>
+<div id="setup-choice" hidden>
+<label for="setup-mode">What would you like to do?</label>
+<select id="setup-mode"><option value="">Select an option</option><option value="new">Set up a new backup</option><option value="restore">Restore an existing backup</option></select>
+</div>
 <button id="start" type="button" disabled>Start QR login</button>
 <button id="cancel" type="button" disabled>Cancel QR login</button>
 <p><img id="qr" hidden width="240" height="240" alt="Private TeraBox login QR code"></p>
 </section>
-<section class="panel">
+<section class="panel" id="save-panel">
 <h2>3. Save settings</h2>
 
 <form id="save">
@@ -32,6 +36,19 @@
 <input id="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
 </div>
 <button id="finish" disabled>Save settings</button></form>
+</section>
+<section class="panel" id="existing-panel" hidden>
+<h2>3. Open an existing backup</h2>
+<p>Choose the backup folder and unlock it with the original TeraBeckup password, not your new local password.</p>
+<button type="button" id="existing-refresh">Find backups in TeraBox</button>
+<form id="existing-form">
+<label for="existing-name">Backup folder</label>
+<input id="existing-name" list="existing-backups" placeholder="account-v1-…" required maxlength="43" pattern="account-v1-[0-9a-f]{32}">
+<datalist id="existing-backups"></datalist>
+<label for="existing-password">Original TeraBeckup password</label>
+<input id="existing-password" type="password" autocomplete="off" minlength="16" maxlength="128" required>
+<button id="existing-open">Open backup</button>
+</form>
 </section>
 </div>
 <p role="status" id="status"></p>

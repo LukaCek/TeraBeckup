@@ -200,7 +200,7 @@ func (a *accountHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && (r.URL.Path == "/v1/session/bootstrap" || r.URL.Path == "/v1/session/login"):
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		var supplied struct{ Username, Password string }
+		var supplied struct{ Username, Password, Confirmation string }
 		if !decode(w, r, &supplied) {
 			return
 		}
@@ -213,6 +213,10 @@ func (a *accountHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/session/bootstrap" {
 			if a.stage != "setup" || !errors.Is(err, os.ErrNotExist) {
 				fail(w, 409, "bootstrap_unavailable")
+				return
+			}
+			if supplied.Password != supplied.Confirmation {
+				fail(w, 400, "password_confirmation_mismatch")
 				return
 			}
 			if a.limited() {

@@ -141,7 +141,7 @@ func(s *Server)putSchedule(w http.ResponseWriter,r *http.Request){
 	v.ID=r.PathValue("id")
 	m:=s.repos[v.Repository]
 	if m==nil{fail(w,404,"unknown_repository");return}
-	if v.Validate()!=nil||(v.Enabled&&m.ValidateSpec(v.Spec())!=nil){fail(w,400,"invalid_schedule");return}
+	if m.Info().RestoreOnly||v.Validate()!=nil||(v.Enabled&&m.ValidateSpec(v.Spec())!=nil){fail(w,400,"invalid_schedule");return}
 	if err:=s.state.PutSchedule(r.Context(),v);err!=nil{dbError(w,err);return};respond(w,200,v)
 }
 func(s *Server)blocks(w http.ResponseWriter,r *http.Request){

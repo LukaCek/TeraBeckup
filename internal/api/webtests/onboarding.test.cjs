@@ -13,11 +13,22 @@ async function main(){
   await text("unlock-title","Create your local");
   await page.locator("#account-name").fill("luka-test");
   await page.locator("#token").fill("synthetic-local-password");
+  await page.locator("#account-confirm").fill("synthetic-wrong-password");
   await page.locator("#unlock-submit").click();
-  await text("status","TeraBox verified");
+  await text("status","Passwords do not match");
+  await page.locator("#account-confirm").fill("synthetic-local-password");
+  const dismissed=page.waitForEvent("dialog").then(async dialog=>{
+   assert.match(dialog.message(),/original TeraBeckup password/);await dialog.dismiss();
+  });
+  await Promise.all([dismissed,page.locator("#unlock-submit").click()]);
+  assert.equal(await page.locator("#account-confirm").isVisible(),true);
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#unlock-submit").click();
+  await page.locator("#setup-mode").waitFor();
   assert.equal(await page.locator("#password").isVisible(),false);
   assert.match(await page.locator("#account-recovery-note").textContent(),/do not need a second password/);
-  await page.locator("#finish").click();
+  assert.equal(await page.locator("#finish").isVisible(),false);
+  await page.locator("#setup-mode").selectOption("new");
   await text("connection","Connected");
   assert.equal(await page.locator("#app").isVisible(),true);
   assert.equal(await page.locator("#login").isVisible(),false);

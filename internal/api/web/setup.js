@@ -1,12 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="",timer=null,busy=false,configured=false,staged=false,localMode=false,firstAccount=false;
+let token="",timer=null,busy=false,configured=false,staged=false,localMode=false,firstAccount=false,qrActive=false;
 const tell=message=>{$("status").textContent=message;};
 function clearQR(){$("qr").hidden=true;$("qr").removeAttribute("src");}
-async function request(path,method="GET",body){
+async function request(path,method="GET",body,timeout=15000){
  const res=await fetch(path,{method,headers:{...(localMode?{}:{Authorization:"Bearer "+token}),
  ...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,
- credentials:(localMode||path==="/v1/session")?"same-origin":"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+ credentials:(localMode||path==="/v1/session")?"same-origin":"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(timeout)});
  if(!res.ok)throw Object.assign(new Error("Request failed (HTTP "+res.status+")."),{status:res.status});
  return res.json();
 }
@@ -31,15 +31,28 @@ async function openDashboard(){
 }
 function ready(){
  configured=true;clearQR();
- for(const id of ["start","cancel","finish","password","confirm"])$(id).disabled=true;
+ for(const id of ["start","cancel","finish","password","confirm","setup-mode","existing-open","existing-refresh"])$(id).disabled=true;
  if(localMode)void openDashboard();else tell("Settings saved. No backup has run. Stop setup and start the backup engine with the generated engine.json.");
+}
+function applyChoice(){
+ const mode=$("setup-mode").value;
+ $("setup-mode").disabled=busy||qrActive||configured;
+ $("start").disabled=busy||qrActive||staged||configured||(localMode&&!mode);
+ $("existing-panel").hidden=!localMode||!staged||mode!=="restore"||configured;
+}
+async function advance(){
+ if(!localMode||!staged||busy||configured)return;
+ const mode=$("setup-mode").value;
+ if(mode==="new")await saveSettings({});
+ if(mode==="restore")await listExisting();
+ if(!mode)tell("TeraBox verified. Choose what you would like to do.");
 }
 async function enrollment(action=""){
  if(!token||busy||configured)return;
  busy=true;clearTimeout(timer);
  try{
   const result=await request("/v1/enrollment"+(action?"/"+action:""),action?"POST":"GET");
-  const active=["starting","scan","verifying","canceling"].includes(result.state);
+  const active=["starting","scan","verifying","canceling"].includes(result.state);qrActive=active;
   staged=result.state==="staged";
   $("start").disabled=active||staged;$("cancel").disabled=!active;
   $("finish").disabled=!staged;
@@ -48,11 +61,12 @@ async function enrollment(action=""){
    $("qr").src="data:image/png;base64,"+result.qr_png;$("qr").hidden=false;
   }
   tell(({idle:"Start QR login to connect TeraBox.",scan:"Scan and confirm in your TeraBox app.",
-   staged:localMode?"TeraBox verified. Save settings to open the dashboard.":"TeraBox verified. Choose and save your recovery password.",
+   staged:localMode?"TeraBox verified.":"TeraBox verified. Choose and save your recovery password.",
    failed:"TeraBox verification failed. You can try again.",canceled_or_expired:"QR login canceled or expired."})[result.state]||"Waiting for TeraBox…");
   if(active)timer=setTimeout(()=>enrollment(),2500);
- }catch(e){clearQR();$("finish").disabled=true;$("start").disabled=false;handle(e);}
- finally{busy=false;}
+ }catch(e){clearQR();staged=false;qrActive=false;$("finish").disabled=true;handle(e);}
+ finally{busy=false;applyChoice();}
+ await advance();
 }
 async function showSetup(){
  const state=await request("/v1/setup");
@@ -64,11 +78,15 @@ $("unlock").addEventListener("submit",async e=>{
  e.preventDefault();
  if(!localMode&&!window.isSecureContext){tell("Use HTTPS or a local loopback connection for setup.");return;}
  const button=e.currentTarget.querySelector("button");
+ const confirmation=$("account-confirm").value;
+ if(localMode&&firstAccount&&$("token").value!==confirmation){tell("Passwords do not match.");return;}
+ if(localMode&&firstAccount&&!window.confirm("Save this original TeraBeckup password in Bitwarden or another password manager. It unlocks the backups you create, even if you later change your sign-in password. Without the original password, those backups cannot be recovered. Continue?"))return;
+ $("account-confirm").value="";
  button.disabled=true;const secret=$("token").value;$("token").value="";
  try{
   if(localMode){
-   await request("/v1/session/"+(firstAccount?"bootstrap":"login"),"POST",{username:$("account-name").value,password:secret});
-   firstAccount=false;token="session";
+   await request("/v1/session/"+(firstAccount?"bootstrap":"login"),"POST",{username:$("account-name").value,password:secret,...(firstAccount?{confirmation}:{})});
+   firstAccount=false;$("account-confirm-field").hidden=true;$("account-confirm").required=false;token="session";
   }else token=secret.trim();
   await showSetup();
  }catch(e){
@@ -79,22 +97,49 @@ $("unlock").addEventListener("submit",async e=>{
 });
 $("start").addEventListener("click",()=>enrollment("start"));
 $("cancel").addEventListener("click",()=>enrollment("cancel"));
-$("save").addEventListener("submit",async e=>{
- e.preventDefault();if(!token||busy||configured||!staged)return;
- let payload={};
- if(!localMode){
-  const password=$("password").value;
-  if(password!==$("confirm").value){tell("Passwords do not match.");return;}
-  if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
-  payload={password};$("password").value="";$("confirm").value="";
- }
- busy=true;$("finish").disabled=true;
+$("setup-mode").addEventListener("change",()=>{applyChoice();void advance();});
+async function saveSettings(payload){
+ busy=true;$("finish").disabled=true;applyChoice();
  try{await request("/v1/setup","POST",payload);ready();}
  catch(e){
   try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
   if(localMode){try{if((await request("/v1/session")).stage==="dashboard"){location.replace("/");return;}}catch{}}
-  handle(e);$("finish").disabled=!token;
- }finally{busy=false;}
+  handle(e);
+  if(localMode&&token){$("setup-mode").value="";tell("Setup did not finish. Select New backup to retry.");}
+  $("finish").disabled=!token;
+ }finally{busy=false;applyChoice();}
+}
+$("save").addEventListener("submit",async e=>{
+ e.preventDefault();if(!token||busy||configured||!staged||localMode)return;
+ const password=$("password").value;
+ if(password!==$("confirm").value){tell("Passwords do not match.");return;}
+ if(!/^[!-~]{16,256}$/.test(password)){tell("Use 16–256 printable ASCII characters without spaces.");return;}
+ $("password").value="";$("confirm").value="";await saveSettings({password});
+});
+async function listExisting(){
+ if(busy||configured||!staged||$("setup-mode").value!=="restore")return;
+ busy=true;applyChoice();$("existing-refresh").disabled=true;$("existing-open").disabled=true;
+ tell("Looking for your backups in TeraBox…");
+ try{
+  const names=await request("/v1/setup/existing-backups","GET",undefined,50000);
+  $("existing-backups").replaceChildren(...names.map(name=>{const el=document.createElement("option");el.value=name;return el;}));
+  if(names.length===1&&!$("existing-name").value)$("existing-name").value=names[0];
+  tell(names.length?"Choose a backup folder and enter its original password.":"No backup was found. If you know the original folder name, you can enter it.");
+ }catch(e){if(e.status===401)handle(e);else tell("Could not list TeraBox folders. Retry or enter the original folder name.");}
+ finally{busy=false;applyChoice();$("existing-refresh").disabled=false;$("existing-open").disabled=false;}
+}
+$("existing-refresh").addEventListener("click",()=>void listExisting());
+$("existing-form").addEventListener("submit",async e=>{
+ e.preventDefault();if(!localMode||busy||configured||!staged||$("setup-mode").value!=="restore")return;
+ const password=$("existing-password").value;$("existing-password").value="";
+ busy=true;applyChoice();$("existing-open").disabled=true;$("existing-refresh").disabled=true;
+ tell("Checking the original password and opening the backup…");
+ try{await request("/v1/setup/open-backup","POST",{name:$("existing-name").value,password},85000);ready();}
+ catch(e){
+  try{if((await request("/v1/setup")).configured){ready();return;}}catch{}
+  if(e.status===422)tell("Could not open this backup. Check the original password, folder and TeraBox account.");
+  else handle(e);
+ }finally{busy=false;applyChoice();$("existing-open").disabled=configured;$("existing-refresh").disabled=configured;}
 });
 
 (async function resumeLocalSetup(){
@@ -103,8 +148,10 @@ $("save").addEventListener("submit",async e=>{
   const state=await request("/v1/session");
   localMode=true;firstAccount=!state.configured;
   $("account-recovery-note").hidden=false;$("manual-recovery").hidden=true;
+  $("save-panel").hidden=true;$("setup-choice").hidden=false;
   $("password").required=false;$("confirm").required=false;
   $("account-name-field").hidden=false;$("account-name").required=true;
+  $("account-confirm-field").hidden=!firstAccount;$("account-confirm").required=firstAccount;
   $("token").autocomplete=firstAccount?"new-password":"current-password";
   $("token").minLength=16;$("token").maxLength=128;
   $("unlock-title").textContent=firstAccount?"1. Create your local administrator account":"1. Sign in to your local account";

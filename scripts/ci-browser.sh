@@ -49,3 +49,4 @@ node internal/api/webtests/browser.cjs
 
 # Verify the separate first-run wizard without a live cloud or NAS.
 bash scripts/ci-setup.sh
+bash scripts/ci-web-recovery.sh
