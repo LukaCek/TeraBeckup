@@ -95,3 +95,23 @@ Signing in with a different password does not rotate existing backup encryption:
 retain the **original** password in Bitwarden history until a future explicit
 backup-key rotation has been performed and recovery verified. Recovery through
 the web dashboard is not implemented by this CLI workflow.
+
+### Restore an existing backup in the browser
+
+On a fresh appliance, create the local administrator with matching password
+entries and save that original password in a password manager. Select
+**Restore an existing backup**, scan the QR with the same TeraBox account,
+and select the existing `account-v1-…` folder. If listing fails, the exact
+folder name can be entered manually. Enter the original TeraBeckup password
+for that folder, which can differ from the new local administrator password.
+
+Setup validates access with Restic before saving anything and opens the
+dashboard directly on **Restore**. Select a snapshot and a new destination
+folder, then explicitly queue the restore. An imported repository only
+supports inventory, checking and restore; it cannot be initialized,
+backed up to, scheduled or pruned by this configuration. No old application
+files, old local account, or recovery file are needed. Repositories from the
+older manual-recovery flow continue to use their existing recovery procedure.
+
+For **Set up a new backup**, verified QR login automatically completes setup
+and opens the dashboard, but does not initialize or start a backup.

@@ -63,7 +63,7 @@ async function refresh(){
   put("repo-count",repos.length);put("running-count",jobs.filter(j=>j.state==="running").length);put("queued-count",jobs.filter(j=>j.state==="queued").length);put("block-count",blocks.length);
   const last=jobs.find(j=>j.spec.kind==="backup"&&j.state==="succeeded");put("last-backup",last?last.spec.repository+" · "+date(last.finished_at_ms):"No successful backup in recent history.");
   renderJobs("active-jobs",jobs.filter(j=>["running","queued"].includes(j.state)));renderJobs("jobs",jobs);
-  table("repositories",["ID","Backend","Approved source roots","Restore root"],repos.map(r=>[r.id,r.backend,r.source_roots.join(", "),r.restore_root]),"No configured repositories.");
+  table("repositories",["ID","Backend","Approved source roots","Restore root"],repos.map(r=>[r.id,r.backend,r.restore_only?"Restore only":r.source_roots.join(", "),r.restore_root]),"No configured repositories.");
   table("blocks",["Repository","Job","Reason","Since"],blocks.map(b=>[b.repository,b.job_id,b.reason,date(b.since_ms)]),"No repository recovery blocks.");
   table("schedules",["Schedule","Repository","Source","Interval","Next due","Status","Action"],schedules.map(s=>[s.id,s.repository,s.source,(s.interval_ms/60000)+" min",date(s.next_due_ms),s.enabled?"Enabled":"Disabled",editButton(s)]),"No configured schedules.");
   put("connection","Connected");put("notice","");
@@ -90,7 +90,16 @@ async function inspectNAS(){
 async function showDashboard(secret,seq){
  if(seq!==generation)return;
  token=secret;$("token").value="";$("login").hidden=true;$("app").hidden=false;$("logout").hidden=false;
- await refresh();if(token&&seq===generation)timer=setInterval(refresh,5000);
+ await refresh();
+ if(token&&seq===generation){
+  timer=setInterval(refresh,5000);
+  if(approved.length===1&&approved[0].restore_only){
+   document.querySelector('[data-view="restore"]').click();
+   $("restore-repo").value=approved[0].id;
+   await loadCatalog();
+   if(seq===generation&&token&&(!catalog||!catalog.entries.length))$("catalog-refresh").click();
+  }
+ }
 }
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();const secret=$("token").value;const seq=++generation;
@@ -165,7 +174,7 @@ function updateActions(){
 }
 function renderControls(repos,schedules,blocks){
  approved=repos;knownSchedules=schedules;blockedRepos=new Set(blocks.map(b=>b.repository));controlsFresh=true;
- for(const prefix of ["backup","schedule"]){options(prefix+"-repo",repos.map(r=>r.id));sources(prefix);}
+ for(const prefix of ["backup","schedule"]){options(prefix+"-repo",repos.filter(r=>!r.restore_only).map(r=>r.id));sources(prefix);}
  updateActions();
 }
 function clearControls(){
@@ -177,7 +186,7 @@ function resetSchedule(){
  editing="";$("schedule-form").reset();$("schedule-id").readOnly=false;
  $("schedule-id").value="";$("schedule-interval").value="1440";$("schedule-due").value=localInput(Date.now()+3600000);
  $("schedule-enabled").checked=false;
- options("schedule-repo",approved.map(r=>r.id));sources("schedule");
+ options("schedule-repo",approved.filter(r=>!r.restore_only).map(r=>r.id));sources("schedule");
  put("schedule-title","New schedule");put("schedule-message","");
 }
 function validSource(repository,source){return approved.some(r=>r.id===repository&&r.source_roots.includes(source));}

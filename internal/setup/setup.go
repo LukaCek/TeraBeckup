@@ -95,11 +95,19 @@ func (s *Service) unconfigured() error {
 	return nil
 }
 
+func (s *Service) enrolledPath() string {
+	return filepath.Join(s.dir, "enrollment", "terabox-enrolled.conf")
+}
+
 func (s *Service) save(password, location string) error {
+	return s.saveMode(password, location, false)
+}
+
+func (s *Service) saveMode(password, location string, restoreOnly bool) error {
 	if err := s.unconfigured(); err != nil {
 		return err
 	}
-	enrolled := filepath.Join(s.dir, "enrollment", "terabox-enrolled.conf")
+	enrolled := s.enrolledPath()
 	if _, err := os.Lstat(enrolled); err != nil {
 		return ErrEnrollment
 	}
@@ -107,6 +115,11 @@ func (s *Service) save(password, location string) error {
 		ID: "backup", Location: location, RcloneConfig: enrolled,
 		PasswordFile: filepath.Join(s.dir, passwordName), SourceRoots: []string{s.plan.Source}, RestoreRoot: s.plan.RestoreRoot,
 	}}}
+	if restoreOnly {
+		cfg.TrueNAS = nil
+		cfg.Repositories[0].SourceRoots = []string{}
+		cfg.Repositories[0].RestoreOnly = true
+	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err

@@ -35,6 +35,7 @@ type Config struct {
 	Location string `json:"location"` // absolute local path or rclone:terabox:folder
 	PasswordFile string `json:"password_file"`
 	RcloneConfig string `json:"rclone_config,omitempty"`
+	RestoreOnly bool `json:"restore_only,omitempty"`
 	SourceRoots []string `json:"source_roots"`
 	RestoreRoot string `json:"restore_root"`
 }
@@ -93,7 +94,7 @@ func newDirPath(path string) error {
 }
 
 func New(config Config,restic,rclone string) (*Manager,error) {
-	if !idPattern.MatchString(config.ID)||!cleanAbsolute(restic)||len(config.SourceRoots)==0 { return nil,ErrConfig }
+	if !idPattern.MatchString(config.ID)||!cleanAbsolute(restic)||(len(config.SourceRoots)==0&&!config.RestoreOnly)||(len(config.SourceRoots)!=0&&config.RestoreOnly) { return nil,ErrConfig }
 	config.SourceRoots=append([]string(nil),config.SourceRoots...)
 	if err:=privateFile(config.PasswordFile);err!=nil{return nil,fmt.Errorf("password file: %w",err)}
 	if err:=existingDir(config.RestoreRoot);err!=nil{return nil,fmt.Errorf("restore root: %w",err)}
@@ -123,6 +124,7 @@ func (m *Manager) ID() string { return m.config.ID }
 // options, shell expansion, force-unlock, forget or destructive prune are exposed.
 func (m *Manager) arguments(j store.Job) ([]string,error) {
 	if j.ID<=0||j.State!=store.Running||j.Spec.Repository!=m.config.ID||j.Spec.Validate()!=nil{return nil,ErrJob}
+	if m.config.RestoreOnly && j.Spec.Kind!=store.Catalog && j.Spec.Kind!=store.Restore && j.Spec.Kind!=store.Check{return nil,ErrJob}
 	if err:=privateFile(m.config.PasswordFile);err!=nil{return nil,err}
 	if m.remote {
 		if err:=privateFile(m.config.RcloneConfig);err!=nil{return nil,err}
@@ -235,6 +237,7 @@ func(m *Manager)run(ctx context.Context,j store.Job,output io.Writer,snapshotPat
 }
 
 type Info struct{
+	RestoreOnly bool `json:"restore_only,omitempty"`
 	ID string `json:"id"`
 	Backend string `json:"backend"`
 	SourceRoots []string `json:"source_roots"`
@@ -242,7 +245,7 @@ type Info struct{
 }
 func(m *Manager)Info()Info{
 	backend:="local";if m.remote{backend="terabox"}
-	return Info{ID:m.config.ID,Backend:backend,SourceRoots:append([]string(nil),m.config.SourceRoots...),RestoreRoot:m.config.RestoreRoot}
+	return Info{ID:m.config.ID,Backend:backend,RestoreOnly:m.config.RestoreOnly,SourceRoots:append([]string{},m.config.SourceRoots...),RestoreRoot:m.config.RestoreRoot}
 }
 func(m *Manager)ValidateSpec(spec store.Spec)error{
 	_,err:=m.arguments(store.Job{ID:1,State:store.Running,Spec:spec})

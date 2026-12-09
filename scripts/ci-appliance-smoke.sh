@@ -35,7 +35,7 @@ wait_endpoint(){
 }
 wait_endpoint v1/session | grep -q '"configured":false'
 curl --silent --fail --max-time 5 -c "$cookies" -H "Origin: $url" \
-  -H 'Content-Type: application/json' --data '{"username":"owner","password":"CI-only-synthetic-admin-password"}' "$url/v1/session/bootstrap" |
+  -H 'Content-Type: application/json' --data '{"username":"owner","password":"CI-only-synthetic-admin-password","confirmation":"CI-only-synthetic-admin-password"}' "$url/v1/session/bootstrap" |
   grep -q '"authenticated":true'
 wait_endpoint v1/setup | grep -q '"configured":false'
 curl --silent --fail --max-time 5 -b "$cookies" -H "Origin: $url" \
