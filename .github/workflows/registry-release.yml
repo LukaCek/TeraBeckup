@@ -1,0 +1,130 @@
+name: Build and publish TrueNAS image
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/registry-release.yml'
+      - 'compose.truenas.rc.yaml'
+      - 'scripts/render-truenas-registry.sh'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terabeckup-registry-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release tag and Compose template
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag && ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "Use a version tag like v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+          digest=$(printf '%064d' 0)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}@sha256:$digest"
+          bash scripts/render-truenas-registry.sh "$image" "$RUNNER_TEMP/compose.truenas.yaml"
+          if bash scripts/render-truenas-registry.sh "ghcr.io/${GITHUB_REPOSITORY,,}:latest" "$RUNNER_TEMP/invalid.yaml"; then
+            echo "A floating tag was accepted" >&2
+            exit 1
+          fi
+          export TB_STATE_DIR=/mnt/testpool/terabeckup-state
+          export TB_PLAN_FILE=/mnt/testpool/terabeckup-state/setup-plan.json
+          export TB_SOURCE_DIR=/mnt/testpool/terabeckup-test
+          docker compose -f "$RUNNER_TEMP/compose.truenas.yaml" config --format json >"$RUNNER_TEMP/compose.json"
+          jq -e --arg image "$image" '
+            .services.terabeckup |
+            .image == $image and .pull_policy == "missing" and
+            (.volumes | any(.source == "/mnt/testpool/terabeckup-test" and .read_only == true and .bind.propagation == "rslave"))
+          ' "$RUNNER_TEMP/compose.json"
+      - name: Build exact image and smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="terabeckup:verified-$GITHUB_SHA"
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$image" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+          docker run --rm --network none "$image" terabeckup -state-dir /work/smoke init-state
+          bash scripts/ci-appliance-smoke.sh "$image"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            mkdir -p "$RUNNER_TEMP/verified-image"
+            cd "$RUNNER_TEMP/verified-image"
+            docker save "$image" | gzip -n > terabeckup-image.tar.gz
+            sha256sum terabeckup-image.tar.gz > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: verified-registry-image
+          path: ${{ runner.temp }}/verified-image/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-registry-image
+          path: ${{ runner.temp }}/verified-image
+      - name: Publish the tested image to GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/verified-image"
+            sha256sum -c SHA256SUMS
+            docker load -i terabeckup-image.tar.gz
+          )
+          source="terabeckup:verified-$GITHUB_SHA"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$repo:$GITHUB_REF_NAME"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          if docker manifest inspect "$tag" >/dev/null 2>&1; then
+            echo "The release tag already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          docker tag "$source" "$tag"
+          docker push "$tag" | tee "$RUNNER_TEMP/registry-push.log"
+          digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/registry-push.log" | tail -n 1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          pinned="$repo@$digest"
+          docker pull "$pinned"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$pinned")" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/install"
+          bash scripts/render-truenas-registry.sh "$pinned" "$RUNNER_TEMP/install/compose.truenas.yaml"
+          printf '%s\n' "$pinned" > "$RUNNER_TEMP/install/IMAGE"
+          cp docs/truenas-registry.md "$RUNNER_TEMP/install/README.md"
+          printf 'Image: %s\nExact pull: docker pull %s\n' "$tag" "$pinned" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: truenas-compose-${{ github.ref_name }}
+          path: ${{ runner.temp }}/install/
+          if-no-files-found: error
+          retention-days: 30
