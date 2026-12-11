@@ -68,3 +68,13 @@ func TestValidationAndPermissions(t *testing.T){
 	bad:=filepath.Join(t.TempDir(),"public");if err:=os.Mkdir(bad,0755);err!=nil{t.Fatal(err)}
 	if x,err:=Open(bad);err==nil{x.Close();t.Fatal("accepted public state directory")}
 }
+
+func TestFreshSchemaSupportsCatalog(t *testing.T){
+ s:=openTest(t,filepath.Join(t.TempDir(),"state"));ctx:=context.Background()
+ var version int
+ if err:=s.db.QueryRow("PRAGMA user_version").Scan(&version);err!=nil||version!=5{t.Fatal(version,err)}
+ j,err:=s.Enqueue(ctx,Spec{Repository:"test",Kind:Catalog});if err!=nil{t.Fatal(err)}
+ j,ok,err:=s.Claim(ctx);if err!=nil||!ok{t.Fatal(j,ok,err)}
+ if err:=s.FinishWithCatalog(ctx,j.ID,[]SnapshotEntry{});err!=nil{t.Fatal(err)}
+ c,err:=s.SnapshotCatalog(ctx,"test");if err!=nil||c.JobID!=j.ID||c.Entries==nil{t.Fatal(c,err)}
+}

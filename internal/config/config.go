@@ -3,6 +3,8 @@ package config
 
 import (
 	"bytes"
+ "crypto/rand"
+ "encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,12 +13,14 @@ import (
 	"strings"
 
 	"github.com/LukaCek/TeraBeckup/internal/repository"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
 type Config struct{
 	Version int `json:"version"`
 	TokenFile string `json:"api_token_file"`
 	Repositories []repository.Config `json:"repositories"`
+	TrueNAS *truenas.Settings `json:"truenas,omitempty"`
 }
 
 func privateRead(path string,limit int64)([]byte,error){
@@ -53,5 +57,77 @@ func Load(path,stateDir string)(Config,string,error){
 		}
 		if filepath.IsAbs(r.Location)&&(overlap(r.Location,state)||contains(r.Location,abs)||contains(r.Location,c.TokenFile)){return c,"",errors.New("repository overlaps private engine state or configuration")}
 	}
+	if c.TrueNAS!=nil{
+		if err:=c.TrueNAS.Validate(c.Repositories);err!=nil{return c,"",err}
+		for _,r:=range c.Repositories{
+			for _,root:=range append(append([]string(nil),r.SourceRoots...),r.RestoreRoot){
+				if contains(root,c.TrueNAS.Connection.APIKeyFile)||(c.TrueNAS.Connection.CAFile!=""&&contains(root,c.TrueNAS.Connection.CAFile)){return c,"",errors.New("TrueNAS credential or CA overlaps a data root")}
+				for _,other:=range c.Repositories{
+					if contains(root,other.PasswordFile)||(other.RcloneConfig!=""&&contains(root,other.RcloneConfig)){return c,"",errors.New("data root overlaps another repository secret")}
+				}
+			}
+		}
+	}
 	return c,strings.TrimSpace(string(t)),nil
+}
+
+func LoadNASConnection(path string)(truenas.ConnectionConfig,error){
+	var c truenas.ConnectionConfig
+	abs,err:=filepath.Abs(path);if err!=nil{return c,err}
+	b,err:=privateRead(abs,64*1024);if err!=nil{return c,err}
+	d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+	if d.Decode(&c)!=nil||d.Decode(new(any))!=io.EOF{return c,errors.New("invalid TrueNAS connection config")}
+	return c,nil
+}
+
+// SetupPlan is supplied by the installer, not by the browser. The operator
+// approves exactly one source and an isolated restore root before setup starts.
+type SetupPlan struct {
+ Version int `json:"version"`
+ TokenFile string `json:"api_token_file"`
+ Source string `json:"source"`
+ RestoreRoot string `json:"restore_root"`
+ TrueNAS *truenas.Settings `json:"truenas,omitempty"`
+}
+
+func LoadSetupPlan(path string) (SetupPlan, string, error) {
+ p,err:=readSetupPlan(path)
+ if err!=nil{return p,"",err}
+ token,err:=privateRead(p.TokenFile,256)
+ return p,strings.TrimSpace(string(token)),err
+}
+
+func readSetupPlan(path string) (SetupPlan, error) {
+ var p SetupPlan
+ abs,err:=filepath.Abs(path);if err!=nil{return p,err}
+ b,err:=privateRead(abs,64*1024);if err!=nil{return p,err}
+ d:=json.NewDecoder(bytes.NewReader(b));d.DisallowUnknownFields()
+ if d.Decode(&p)!=nil||d.Decode(new(any))!=io.EOF||p.Version!=1{return p,errors.New("invalid setup plan")}
+ return p,nil
+}
+
+// LoadLocalSetupPlan stores an internal API token beneath the private state
+// directory; the browser never needs to know this value.
+func LoadLocalSetupPlan(path,state string)(SetupPlan,string,error){
+ p,err:=readSetupPlan(path);if err!=nil{return p,"",err}
+ dir,err:=filepath.Abs(state);if err!=nil{return p,"",err}
+ if err=os.MkdirAll(dir,0700);err!=nil{return p,"",err}
+ real,err:=filepath.EvalSymlinks(dir)
+ info,e:=os.Lstat(dir)
+ if err!=nil||real!=dir||e!=nil||!info.IsDir()||info.Mode().Perm()&0077!=0{return p,"",errors.New("invalid private state dir")}
+ p.TokenFile=filepath.Join(dir,"internal-api.token")
+ b,err:=privateRead(p.TokenFile,256)
+ if err==nil{return p,strings.TrimSpace(string(b)),nil}
+ if !errors.Is(err,os.ErrNotExist){return p,"",err}
+ raw:=make([]byte,32);rand.Read(raw)
+ tok:=base64.RawURLEncoding.EncodeToString(raw)
+ f,err:=os.CreateTemp(dir,".internal-token-");if err!=nil{return p,"",err}
+ defer os.Remove(f.Name())
+ _,err=f.WriteString(tok+"\n")
+ if err==nil{err=f.Sync()}
+ if e:=f.Close();err==nil{err=e}
+ if err!=nil{return p,"",err}
+ if err=os.Link(f.Name(),p.TokenFile);err!=nil{return p,"",err}
+ d,err:=os.Open(dir);if err!=nil{return p,"",err};defer d.Close()
+ return p,tok,d.Sync()
 }

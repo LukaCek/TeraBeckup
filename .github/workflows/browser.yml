@@ -1,0 +1,32 @@
+name: Browser integration
+on:
+  push:
+    branches: [main, "phase-4/**", "phase-5/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install local test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y restic
+          npm install --prefix "$RUNNER_TEMP/tb-browser-deps" --no-save --ignore-scripts playwright@1.65.2
+          "$RUNNER_TEMP/tb-browser-deps/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build and exercise real browser UI
+        env:
+          NODE_PATH: ${{ runner.temp }}/tb-browser-deps/node_modules
+        run: bash scripts/ci-browser.sh

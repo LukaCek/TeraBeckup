@@ -18,6 +18,7 @@ import (
 	"github.com/LukaCek/TeraBeckup/internal/engine"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 const testToken="0123456789abcdef0123456789abcdef0123456789abcdef"
 type fixture struct{
@@ -103,8 +104,46 @@ func TestAPIResticRoundTrip(t *testing.T){
 	run(store.Spec{Repository:"test",Kind:store.Init})
 	j:=run(store.Spec{Repository:"test",Kind:store.Backup,Source:f.c.SourceRoots[0]})
 	if !store.ValidSnapshot(j.OutputSnapshot){t.Fatalf("invalid backup snapshot: %+v",j)}
+	request(t,f.h,"GET","/v1/repositories/test/snapshots","","",401)
+	var before store.SnapshotCatalog
+	if err:=json.Unmarshal(call("GET","/v1/repositories/test/snapshots",nil,200),&before);err!=nil||before.JobID!=0||len(before.Entries)!=0{t.Fatal(before,err)}
+	catalogJob:=run(store.Spec{Repository:"test",Kind:store.Catalog})
+	var catalog store.SnapshotCatalog
+	if err:=json.Unmarshal(call("GET","/v1/repositories/test/snapshots",nil,200),&catalog);err!=nil||catalog.JobID!=catalogJob.ID||len(catalog.Entries)!=1||catalog.Entries[0].ID!=j.OutputSnapshot{t.Fatal(catalog,err)}
 	target:=filepath.Join(f.c.RestoreRoot,"new")
-	run(store.Spec{Repository:"test",Kind:store.Restore,Snapshot:j.OutputSnapshot,Target:target})
+	run(store.Spec{Repository:"test",Kind:store.Restore,Snapshot:catalog.Entries[0].ID,Target:target})
 	got,err:=os.ReadFile(filepath.Join(target,strings.TrimPrefix(f.c.SourceRoots[0],"/"),"test.txt"));if err!=nil||!bytes.Equal(got,want){t.Fatalf("restore: %q %v",got,err)}
 	run(store.Spec{Repository:"test",Kind:store.Check})
+}
+
+func TestTrueNASReadOnlyRoutes(t *testing.T){
+	f:=setup(t,"/usr/bin/restic")
+	h,err:=New(f.s,map[string]*repository.Manager{"test":f.m},testToken,truenas.NewInventory(nil,nil,nil));if err!=nil{t.Fatal(err)}
+	request(t,h,"GET","/v1/truenas/pending","","",401)
+	out:=request(t,h,"GET","/v1/truenas/pending",testToken,"",200)
+	if strings.TrimSpace(string(out))!="[]"{t.Fatal(string(out))}
+	request(t,h,"POST","/v1/truenas/pending",testToken,`{}`,405)
+	request(t,f.h,"GET","/v1/truenas/pending",testToken,"",404)
+}
+
+func TestDashboardJobAndScheduleSafety(t *testing.T){
+ f:=setup(t,"/usr/bin/restic")
+ spec:=store.Spec{Repository:"test",Kind:store.Backup,Source:f.c.SourceRoots[0]}
+ raw,_:=json.Marshal(spec)
+ request(t,f.h,"POST","/v1/jobs","",string(raw),401)
+ var j store.Job
+ if err:=json.Unmarshal(request(t,f.h,"POST","/v1/jobs",testToken,string(raw),202),&j);err!=nil||j.State!=store.Queued{t.Fatal(j,err)}
+ s:=store.Schedule{ID:"photos",Repository:"test",Source:spec.Source,IntervalMS:86400000,NextDueMS:time.Now().Add(time.Hour).UnixMilli(),Enabled:false}
+ b,_:=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos","",string(b),401)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ s.Enabled=true;s.Source="/etc";b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),400)
+ s.Source=spec.Source;b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ s.Enabled=false;b,_=json.Marshal(s)
+ request(t,f.h,"PUT","/v1/schedules/photos",testToken,string(b),200)
+ got,err:=f.s.Get(context.Background(),j.ID)
+ if err!=nil||got.State!=store.Queued{t.Fatal("schedule change must not cancel jobs",got,err)}
+ request(t,f.h,"POST",fmt.Sprintf("/v1/jobs/%d/cancel",j.ID),testToken,"",202)
 }

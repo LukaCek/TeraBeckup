@@ -57,21 +57,32 @@ func(e *Engine)ServeReady(ctx context.Context,poll time.Duration,ready chan<-str
 func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	state,code:=store.Failed,"unknown_repository"
 	snapshot:=""
+	var catalog []store.SnapshotEntry
 	if r:=e.runners[j.Spec.Repository];r!=nil{
 		p:=&progressWriter{state:e.state,id:j.ID}
 		runCtx,stop:=context.WithCancel(ctx)
 		watchDone:=make(chan struct{})
 		go e.watchCancel(runCtx,j.ID,stop,watchDone)
-		err:=r.Run(runCtx,j,p)
+		var output io.Writer=p
+		var catalogOutput catalogWriter
+		if j.Spec.Kind==store.Catalog{output=&catalogOutput}
+		err:=r.Run(runCtx,j,output)
 		requested:=runCtx.Err()!=nil
 		stop();<-watchDone
 		switch{
 		case ctx.Err()!=nil:state,code=store.Interrupted,"service_stopped"
 		case requested:state,code=store.Canceled,"cancel_requested"
-		case err!=nil:state,code=store.Failed,"restic_failed"
+		case err!=nil:
+			state,code=store.Failed,"restic_failed"
+			var classified interface{JobResultCode()string}
+			if errors.As(err,&classified){code=classified.JobResultCode()}
 		default:
 			state,code=store.Succeeded,"ok"
 			if j.Spec.Kind==store.Prune{code="dry_run"}
+			if j.Spec.Kind==store.Catalog{
+				var err error
+				catalog,err=catalogOutput.entries();if err!=nil{state,code=store.Failed,"catalog_invalid";catalog=nil}
+			}
 			if j.Spec.Kind==store.Backup{
 				if store.ValidSnapshot(p.snapshot){snapshot=p.snapshot}else{state,code=store.Interrupted,"snapshot_id_unconfirmed"}
 			}
@@ -81,6 +92,7 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	// still have a bounded independent context.
 	save,cancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer cancel()
+	if catalog!=nil&&state==store.Succeeded{return e.state.FinishWithCatalog(save,j.ID,catalog)}
 	return e.state.FinishWithSnapshot(save,j.ID,state,code,snapshot)
 }
 

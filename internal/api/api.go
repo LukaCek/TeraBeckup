@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -14,9 +15,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/LukaCek/TeraBeckup/internal/repository"
 	"github.com/LukaCek/TeraBeckup/internal/store"
+	"github.com/LukaCek/TeraBeckup/internal/truenas"
 )
 
 var tokenPattern=regexp.MustCompile("^[a-zA-Z0-9_-]{32,128}$")
@@ -27,12 +30,13 @@ type Server struct{
 	tokenHash [32]byte
 }
 
-func New(state *store.Store,repos map[string]*repository.Manager,token string)(http.Handler,error){
+func New(state *store.Store,repos map[string]*repository.Manager,token string,nas ...*truenas.Inventory)(http.Handler,error){
 	if !tokenPattern.MatchString(token){return nil,errors.New("API token must be 32-128 URL-safe characters")}
 	s:=&Server{state:state,repos:repos,tokenHash:sha256.Sum256([]byte(token))}
 	mux:=http.NewServeMux()
 	mux.HandleFunc("GET /v1/health",func(w http.ResponseWriter,r *http.Request){respond(w,200,map[string]string{"status":"ok"})})
 	mux.HandleFunc("GET /v1/repositories",s.repositories)
+	mux.HandleFunc("GET /v1/repositories/{id}/snapshots",s.snapshots)
 	mux.HandleFunc("GET /v1/jobs",s.jobs)
 	mux.HandleFunc("POST /v1/jobs",s.submit)
 	mux.HandleFunc("GET /v1/jobs/{id}",s.job)
@@ -41,7 +45,21 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string)(h
 	mux.HandleFunc("PUT /v1/schedules/{id}",s.putSchedule)
 	mux.HandleFunc("GET /v1/blocks",s.blocks)
 	mux.HandleFunc("POST /v1/repositories/{id}/recovery-check",s.recover)
-	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+	if len(nas)>1{return nil,errors.New("only one TrueNAS inventory is supported")}
+	if len(nas)==1&&nas[0]!=nil{
+		inventory:=nas[0]
+		mux.HandleFunc("GET /v1/truenas",func(w http.ResponseWriter,r *http.Request){
+			ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
+			report,err:=inventory.Inspect(ctx);if err!=nil{fail(w,503,"truenas_unavailable");return}
+			rows,err:=backupCoverage(ctx,s.state,report,inventory.Selections());if err!=nil{fail(w,503,"coverage_unavailable");return}
+			respond(w,200,struct{truenas.Report; Coverage []coverageRow `json:"coverage"`}{report,rows})
+		})
+		mux.HandleFunc("GET /v1/truenas/pending",func(w http.ResponseWriter,r *http.Request){
+			pending,err:=inventory.Pending();if err!=nil{fail(w,500,"snapshot_journal_error");return}
+			respond(w,200,pending)
+		})
+	}
+	protected:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		w.Header().Set("Cache-Control","no-store")
 		w.Header().Set("X-Content-Type-Options","nosniff")
 		raw,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ")
@@ -51,7 +69,8 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string)(h
 			fail(w,401,"unauthorized");return
 		}
 		mux.ServeHTTP(w,r)
-	}),nil
+	})
+	return withWebUI(protected),nil
 }
 
 func respond(w http.ResponseWriter,status int,v any){
@@ -122,7 +141,7 @@ func(s *Server)putSchedule(w http.ResponseWriter,r *http.Request){
 	v.ID=r.PathValue("id")
 	m:=s.repos[v.Repository]
 	if m==nil{fail(w,404,"unknown_repository");return}
-	if v.Validate()!=nil||(v.Enabled&&m.ValidateSpec(v.Spec())!=nil){fail(w,400,"invalid_schedule");return}
+	if m.Info().RestoreOnly||v.Validate()!=nil||(v.Enabled&&m.ValidateSpec(v.Spec())!=nil){fail(w,400,"invalid_schedule");return}
 	if err:=s.state.PutSchedule(r.Context(),v);err!=nil{dbError(w,err);return};respond(w,200,v)
 }
 func(s *Server)blocks(w http.ResponseWriter,r *http.Request){
@@ -135,4 +154,11 @@ func(s *Server)recover(w http.ResponseWriter,r *http.Request){
 	if !decode(w,r,&v){return}
 	if !v.Confirmed{fail(w,400,"exclusive_access_confirmation_required");return}
 	j,err:=s.state.EnqueueRecovery(r.Context(),id,true);if err!=nil{dbError(w,err);return};respond(w,202,j)
+}
+
+func(s *Server)snapshots(w http.ResponseWriter,r *http.Request){
+ id:=r.PathValue("id")
+ if s.repos[id]==nil{fail(w,404,"unknown_repository");return}
+ result,err:=s.state.SnapshotCatalog(r.Context(),id);if err!=nil{dbError(w,err);return}
+ respond(w,200,result)
 }

@@ -1,0 +1,60 @@
+name: TrueNAS release candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-candidate.yml'
+      - 'Dockerfile'
+      - 'compose.truenas.rc.yaml'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'scripts/terabeckup-appliance.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.CANDIDATE_SHA }}
+      - name: Validate compose and entrypoint
+        env:
+          TERABECKUP_IMAGE: terabeckup:ci
+          TB_STATE_DIR: /mnt/testpool/terabeckup-state
+          TB_PLAN_FILE: /mnt/testpool/terabeckup-state/setup-plan.json
+          TB_SOURCE_DIR: /mnt/testpool/terabeckup-source
+        run: |
+          sh -n scripts/terabeckup-appliance.sh
+          docker compose -f compose.truenas.rc.yaml config --quiet
+      - name: Build exact candidate and verify startup
+        run: |
+          set -euo pipefail
+          image="terabeckup:rc-${CANDIDATE_SHA}"
+          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=${CANDIDATE_SHA}" -t "$image" .
+          docker run --rm --network none "$image" terabeckup -state-dir /work/smoke init-state
+          bash scripts/ci-appliance-smoke.sh "$image"
+          case "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" in linux/amd64) ;; *) exit 1 ;; esac
+          printf 'CANDIDATE_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+      - name: Package immutable build for manual test
+        run: |
+          set -euo pipefail
+          mkdir artifact
+          cp compose.truenas.rc.yaml artifact/
+          cp examples/setup-plan.truenas.json artifact/
+          cp docs/truenas-release-candidate.md artifact/README.md
+          docker save "$CANDIDATE_IMAGE" | gzip -n > artifact/terabeckup-image.tar.gz
+          docker image inspect --format '{{.Id}}' "$CANDIDATE_IMAGE" > artifact/IMAGE_ID
+          printf '%s\n' "$CANDIDATE_IMAGE" > artifact/IMAGE_TAG
+          (cd artifact && sha256sum terabeckup-image.tar.gz compose.truenas.rc.yaml setup-plan.truenas.json IMAGE_ID IMAGE_TAG README.md > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terabeckup-truenas-${{ env.CANDIDATE_SHA }}
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 14

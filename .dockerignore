@@ -10,3 +10,6 @@
 !local-test.sh
 !engine-demo-init.py
 !engine-demo-test.py
+
+!scripts/
+!scripts/terabox-web-login.py

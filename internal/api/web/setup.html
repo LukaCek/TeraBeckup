@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeraBeckup initial setup</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/setup.js" defer></script>
+<main>
+<h1>TeraBeckup initial setup</h1>
+<p>Set up a new backup or open an existing one. Setup never starts a backup.</p>
+<section class="panel">
+<h2 id="unlock-title">1. Unlock setup</h2>
+<form id="unlock"><div id="account-name-field" hidden><label for="account-name">Username</label><input id="account-name" autocomplete="username" maxlength="40"></div><label id="unlock-label" for="token">Private API token</label>
+<input id="token" type="password" autocomplete="off" required><div id="account-confirm-field" hidden><label for="account-confirm">Repeat local account password</label><input id="account-confirm" type="password" autocomplete="new-password" minlength="16" maxlength="128"></div><button id="unlock-submit">Unlock</button></form>
+</section>
+<div id="steps" hidden>
+<section class="panel">
+<h2>2. Connect TeraBox</h2>
+<p>Source: <code id="source"></code></p><p>Restore root: <code id="restore"></code></p>
+<div id="setup-choice" hidden>
+<label for="setup-mode">What would you like to do?</label>
+<select id="setup-mode"><option value="">Select an option</option><option value="new">Set up a new backup</option><option value="restore">Restore an existing backup</option></select>
+</div>
+<button id="start" type="button" disabled>Start QR login</button>
+<button id="cancel" type="button" disabled>Cancel QR login</button>
+<p><img id="qr" hidden width="240" height="240" alt="Private TeraBox login QR code"></p>
+</section>
+<section class="panel" id="save-panel">
+<h2>3. Save settings</h2>
+
+<form id="save">
+<p id="account-recovery-note" hidden>Keep the original password for this TeraBeckup account in your password manager. It unlocks the backups created by this installation. You'll also need access to the same TeraBox account to recover. You do not need a second password or a recovery file.</p>
+<div id="manual-recovery">
+<p>Save a unique recovery password outside the NAS before continuing. Use at least 16 characters, without spaces.</p>
+<label for="password">Recovery password</label>
+<input id="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+<label for="confirm">Repeat recovery password</label>
+<input id="confirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required>
+</div>
+<button id="finish" disabled>Save settings</button></form>
+</section>
+<section class="panel" id="existing-panel" hidden>
+<h2>3. Open an existing backup</h2>
+<p>Choose the backup folder and unlock it with the original TeraBeckup password, not your new local password.</p>
+<form id="existing-form">
+<div id="existing-select-field">
+<label for="existing-select">Backup folder</label>
+<select id="existing-select" required><option value="">Select a backup…</option></select>
+</div>
+<button type="button" id="existing-refresh">Refresh list</button>
+<button type="button" id="existing-manual" aria-expanded="false" aria-controls="existing-manual-field">Enter folder name manually</button>
+<div id="existing-manual-field" hidden>
+<label for="existing-name">Exact folder name</label>
+<input id="existing-name" placeholder="account-v1-…" maxlength="43" pattern="account-v1-[0-9a-f]{32}" disabled>
+</div>
+<label for="existing-password">Original TeraBeckup password</label>
+<input id="existing-password" type="password" autocomplete="off" minlength="16" maxlength="128" required>
+<button id="existing-open">Open backup</button>
+</form>
+</section>
+</div>
+<div id="setup-progress" class="panel" role="status" hidden><progress aria-label="Opening backup"></progress><p id="setup-progress-text"></p></div>
+<p role="status" id="status"></p>
+</main></html>
