@@ -157,7 +157,7 @@ func (m *Manager) arguments(j store.Job) ([]string,error) {
 	case store.Restore:
 		if j.Spec.Target==m.config.RestoreRoot||!contains(m.config.RestoreRoot,j.Spec.Target){return nil,ErrUnsafePath}
 		if err:=newDirPath(j.Spec.Target);err!=nil{return nil,err}
-		return append(args,"restore",j.Spec.Snapshot,"--target",j.Spec.Target),nil
+		return append(args,"restore",j.Spec.Snapshot,"--target",j.Spec.Target,"--verify"),nil
 	case store.Prune:
 		return append(args,"prune","--dry-run"),nil
 	default:

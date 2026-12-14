@@ -32,6 +32,8 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o /tmp/terabeckup ./cmd/terabeckup
+      - name: Verify isolated backup recovery and source comparison
+        run: python3 scripts/ci-copy-acceptance.py /tmp/terabeckup "$(command -v restic)"
       - name: Smoke test local state
         run: |
           /tmp/terabeckup -state-dir "$RUNNER_TEMP/engine-state" init-state

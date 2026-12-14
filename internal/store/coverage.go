@@ -39,3 +39,14 @@ func (s *Store) coverageJob(ctx context.Context, query string, args ...any) (*Jo
 	}
 	return &j, nil
 }
+
+// RestoreVerified identifies full restores validated by Restic --verify.
+// Successful historical restores without this result do not count as evidence.
+const RestoreVerified = "restore_verified"
+
+func (s *Store) VerifiedRestore(ctx context.Context, repository, snapshot string, afterID int64) (*Job, error) {
+	if !keyPattern.MatchString(repository) || !ValidSnapshot(snapshot) || afterID <= 0 {
+		return nil, ErrInvalid
+	}
+	return s.coverageJob(ctx, "SELECT "+columns+" FROM jobs WHERE repository=? AND snapshot=? AND id>? AND kind='restore' AND state='succeeded' AND result_code=? ORDER BY id DESC LIMIT 1", repository, snapshot, afterID, RestoreVerified)
+}

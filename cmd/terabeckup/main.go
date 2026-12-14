@@ -15,6 +15,7 @@ import (
 
 	"github.com/LukaCek/TeraBeckup/internal/api"
 	"github.com/LukaCek/TeraBeckup/internal/config"
+	"github.com/LukaCek/TeraBeckup/internal/copyaudit"
 	"github.com/LukaCek/TeraBeckup/internal/engine"
 	"github.com/LukaCek/TeraBeckup/internal/enrollment"
 	"github.com/LukaCek/TeraBeckup/internal/repository"
@@ -42,10 +43,19 @@ func run(ctx context.Context,args []string)error{
  recoverySnapshot:=flags.String("snapshot","","full snapshot ID to restore; omit to list snapshots")
  recoveryFolder:=flags.String("restore-folder","","new folder name below -restore-root")
  jobID:=flags.Int64("job-id",0,"abandoned job ID for offline recovery")
+	compareSource:=flags.String("compare-source","","absolute path to an independent staged source")
+	compareRestore:=flags.String("compare-restored","","absolute path to the restored source tree")
 	confirmed:=flags.Bool("confirm-exclusive",false,"operator verified old/external processes are stopped")
 	if err:=flags.Parse(args);err!=nil{return err}
-	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|setup|account-restore|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
+	if flags.NArg()!=1{return errors.New("usage: terabeckup [flags] init-state|jobs|serve|setup|account-restore|compare-restored-copy|recover-offline|truenas-discover|truenas-pending|truenas-reconcile")}
 	cmd:=flags.Arg(0)
+	if cmd=="compare-restored-copy"{
+		report,err:=copyaudit.Compare(ctx,*compareSource,*compareRestore)
+		if err!=nil{return err}
+		if err:=json.NewEncoder(os.Stdout).Encode(report);err!=nil{return err}
+		if !report.Match{return errors.New("restored copy differs from staged source")}
+		return nil
+	}
  if cmd=="account-restore"{
   return recoverAccount(ctx,*accountRepo,*recoveryRclone,*recoveryRoot,*recoverySnapshot,*recoveryFolder,*restic,*rclone,os.Stdin,os.Stdout)
  }

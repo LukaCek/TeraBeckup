@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 let token="",generation=0,refreshing=false,timer=null,localMode=false;
 const rateTracker=new BackupRateTracker();
+let nasCoverage=null;
 const stateNames=new Set(["succeeded","failed","interrupted","running","queued","canceled","online","degraded","blocked","allowed"]);
 function put(id,value){$(id).textContent=String(value);}
 function status(value){const s=document.createElement("span");s.textContent=String(value);s.className="state";const k=String(value).toLowerCase();if(stateNames.has(k))s.classList.add(k);return s;}
@@ -43,6 +44,7 @@ function renderJobs(id,jobs){
  table(id,["ID","Repository","Operation","State","Progress","Created","Result","Action"],jobs.map(j=>[j.id,j.spec.repository,j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),j.result_code||"—",cancelButton(j)]),"No jobs to display.");
 }
 function lock(message=""){
+ nasCoverage=null;$("nas-search").value="";$("nas-attention").checked=false;
  generation++;token="";refreshing=false;rateTracker.clear();put("last-refresh","Not connected.");clearControls();clearRestore();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
  $("app").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("token").value="";
  put("connection","Disconnected");put("login-error",message);put("notice","");
@@ -70,6 +72,21 @@ async function refresh(){
  }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{rateTracker.clear();put("last-refresh","Stale — refresh failed");controlsFresh=false;updateActions();put("connection","Connection issue");put("notice","Refresh failed. Displayed information may be stale. "+e.message);}}}
  finally{if(seq===generation)refreshing=false;}
 }
+function renderCoverage(){
+ if(nasCoverage===null)return;
+ const query=$("nas-search").value.trim().toLowerCase();
+ const needsAttention=$("nas-attention").checked;
+ const visible=nasCoverage.filter(d=>d.dataset.toLowerCase().includes(query)&&
+  (!needsAttention||(d.status!=="not_eligible"&&(d.status!=="selected"||d.evidence!=="restore_verified"||["failed","interrupted","canceled"].includes(d.latest_state)))));
+  const coverageLabels={selected:"Included",selected_blocked:"Included · pool blocked",selected_unavailable:"Included · unavailable",not_selected:"Not included",not_eligible:"Not eligible"};
+  const evidenceLabels={no_snapshot:"No recorded snapshot",recorded_only:"Recorded only · not checked",listed_in_catalog:"Seen in catalog · restore not checked",restore_verified:"Restore verified",missing_from_catalog:"Missing from newer catalog"};
+  table("nas-datasets",["Dataset","Selection","Repository","Last attempt","Last recorded snapshot","Snapshot evidence"],visible.map(d=>[
+   d.dataset,coverageLabels[d.status]||"Unknown",d.repository||"—",
+   d.latest_state?[d.latest_state,d.latest_result].filter(Boolean).join(" · "):(d.repository?"No recorded attempt":"—"),
+   d.last_snapshot?date(d.last_success_at_ms)+" · "+d.last_snapshot.slice(0,12):(d.repository?"No confirmed snapshot ID":"—"),
+   [evidenceLabels[d.evidence]||"Unknown",d.catalog_at_ms?"Catalog "+date(d.catalog_at_ms):"",d.verified_restore_at_ms?"Restore "+date(d.verified_restore_at_ms):""].filter(Boolean).join(" · ")
+  ]),nasCoverage.length?"No datasets match the filters.":"No datasets reported.");
+}
 async function inspectNAS(){
  if(!token)return;const seq=generation;$("nas-refresh").disabled=true;
  put("nas-status","Reading storage metadata…");
@@ -77,14 +94,9 @@ async function inspectNAS(){
   const [r,pending]=await Promise.all([request("/v1/truenas"),request("/v1/truenas/pending")]);if(seq!==generation)return;
   put("nas-status",r.version+(r.supported?" · Supported target":" · Unsupported version"));
   table("nas-pools",["Pool","State","Free","Gate","Reason"],r.pools.map(p=>[p.name,status(p.status),bytes(p.free),status(p.health.allowed?"allowed":"blocked"),p.health.reason]),"No pools.");
-  const coverageLabels={selected:"Included",selected_blocked:"Included · pool blocked",selected_unavailable:"Included · unavailable",not_selected:"Not included",not_eligible:"Not eligible"};
-  table("nas-datasets",["Dataset","Coverage","Repository","Last attempt","Last recorded snapshot"],r.coverage.map(d=>[
-   d.dataset,coverageLabels[d.status]||"Unknown",d.repository||"—",
-   d.latest_state?[d.latest_state,d.latest_result].filter(Boolean).join(" · "):(d.repository?"No recorded attempt":"—"),
-   d.last_snapshot?date(d.last_success_at_ms)+" · "+d.last_snapshot.slice(0,12):(d.repository?"No confirmed snapshot ID":"—")
-  ]),"No datasets reported.");
+  nasCoverage=r.coverage;renderCoverage();
   table("nas-pending",["Pending repository","Dataset","Snapshot"],pending.map(i=>[i.repository,i.dataset,i.name]),"No pending snapshot intents.");
- }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{for(const id of ["nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();put("nas-status",e.status===404?"TrueNAS mode is not configured.":"Storage information unavailable. "+e.message);}}}
+ }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{nasCoverage=null;for(const id of ["nas-pools","nas-datasets","nas-pending"])$(id).replaceChildren();put("nas-status",e.status===404?"TrueNAS mode is not configured.":"Storage information unavailable. "+e.message);}}}
  finally{$("nas-refresh").disabled=false;}
 }
 async function showDashboard(secret,seq){
@@ -120,6 +132,8 @@ $("logout").addEventListener("click",async()=>{
 });
 $("refresh").addEventListener("click",refresh);
 $("nas-refresh").addEventListener("click",inspectNAS);
+$("nas-search").addEventListener("input",renderCoverage);
+$("nas-attention").addEventListener("change",renderCoverage);
 for(const button of document.querySelectorAll("nav button"))button.addEventListener("click",()=>{
  for(const b of document.querySelectorAll("nav button")){b.removeAttribute("aria-current");$("view-"+b.dataset.view).hidden=true;}
  button.setAttribute("aria-current","page");$("view-"+button.dataset.view).hidden=false;
