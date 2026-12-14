@@ -45,7 +45,7 @@ func TestArgumentsAndSafety(t *testing.T){
 	r:=job(c,store.Restore,3);r.Spec.Snapshot=strings.Repeat("a",64);r.Spec.Target=c.RestoreRoot
 	if _,err:=m.arguments(r);err==nil{t.Fatal("accepted existing root")}
 	r.Spec.Target=filepath.Join(c.SourceRoots[0],"outside");if _,err:=m.arguments(r);err==nil{t.Fatal("accepted outside target")}
-	r.Spec.Target=filepath.Join(c.RestoreRoot,"new");if _,err:=m.arguments(r);err!=nil{t.Fatal(err)}
+	r.Spec.Target=filepath.Join(c.RestoreRoot,"new");if args,err:=m.arguments(r);err!=nil||!strings.Contains(strings.Join(args," ")," --verify"){t.Fatalf("restore verification missing: %v %v",args,err)}
 	if err:=os.Chmod(c.PasswordFile,0644);err!=nil{t.Fatal(err)}
 	if _,err:=m.arguments(job(c,store.Check,4));err==nil{t.Fatal("accepted public password file")}
 }

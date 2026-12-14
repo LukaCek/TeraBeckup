@@ -67,6 +67,7 @@ async function main(){
   await page.locator("#restore-folder").fill("recovered");
   await page.locator("#restore-submit").click();
   await job("restore");
+  assert.equal((await api("/v1/jobs")).find(j=>j.spec.kind==="restore").result_code,"restore_verified");
   assert.deepEqual(fs.readFileSync(path.join(root,"restore","recovered",source.slice(1),"note.txt")),fs.readFileSync(path.join(source,"note.txt")));
   const before=(await api("/v1/jobs")).length;
   await page.locator("#restore-submit").click();
@@ -82,8 +83,9 @@ async function main(){
   await page.locator("#refresh").click();
   await text("connection","Connected");
   const coverageFixture={version:"TrueNAS-25.10.6",supported:true,pools:[],coverage:[
-   {dataset:"sample/parent",repository:"demo",status:"selected",latest_state:"failed",latest_result:"restic_failed",last_success_at_ms:1700000000000,last_snapshot:"a".repeat(64)},
-   {dataset:"sample/parent/child",status:"not_selected"},
+   {dataset:"sample/parent",repository:"demo",status:"selected",latest_state:"failed",latest_result:"restic_failed",last_success_at_ms:1700000000000,last_snapshot:"a".repeat(64),evidence:"restore_verified",verified_restore_at_ms:1700000000001},
+   {dataset:"sample/parent/child",status:"not_selected",evidence:"no_snapshot"},
+   {dataset:"sample/vanished",repository:"demo",status:"selected",last_snapshot:"b".repeat(64),evidence:"missing_from_catalog",catalog_at_ms:1700000000002},
    {dataset:"sample/missing",repository:"other",status:"selected_unavailable"}
   ]};
   await page.route("**/v1/truenas",r=>r.fulfill({json:coverageFixture}));
@@ -93,8 +95,16 @@ async function main(){
   await text("nas-datasets","sample/parent/child");
   const coverageRow=dataset=>page.locator("#nas-datasets tbody tr").filter({has:page.getByRole("cell",{name:dataset,exact:true})});
   assert.match(await coverageRow("sample/parent").textContent(),/failed.*aaaaaaaaaaaa/);
-  assert.match(await coverageRow("sample/parent/child").textContent(),/Not included/);
+  assert.match(await coverageRow("sample/parent").textContent(),/Restore verified/);
+  assert.match(await coverageRow("sample/vanished").textContent(),/Missing from newer catalog/);
+  assert.match(await coverageRow("sample/parent/child").textContent(),/Not included.*No recorded snapshot/);
   assert.match(await coverageRow("sample/missing").textContent(),/unavailable.*No confirmed snapshot ID/);
+  await page.locator("#nas-search").fill("vanished");
+  assert.equal(await page.locator("#nas-datasets tbody tr").count(),1);
+  assert.match(await coverageRow("sample/vanished").textContent(),/Missing from newer catalog/);
+  await page.locator("#nas-search").clear();
+  await page.locator("#nas-attention").check();
+  assert.match(await coverageRow("sample/parent").textContent(),/failed/);
   await page.unroute("**/v1/truenas");
   await page.unroute("**/v1/truenas/pending");
   await page.locator("#nas-refresh").click();

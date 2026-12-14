@@ -79,6 +79,7 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 		default:
 			state,code=store.Succeeded,"ok"
 			if j.Spec.Kind==store.Prune{code="dry_run"}
+			if j.Spec.Kind==store.Restore{code=store.RestoreVerified}
 			if j.Spec.Kind==store.Catalog{
 				var err error
 				catalog,err=catalogOutput.entries();if err!=nil{state,code=store.Failed,"catalog_invalid";catalog=nil}

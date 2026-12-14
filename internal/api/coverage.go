@@ -17,6 +17,9 @@ type coverageRow struct {
 	LatestResult  string      `json:"latest_result,omitempty"`
 	LastSuccessAt *int64      `json:"last_success_at_ms,omitempty"`
 	LastSnapshot  string      `json:"last_snapshot,omitempty"`
+	Evidence      string      `json:"evidence"`
+	CatalogAt     *int64      `json:"catalog_at_ms,omitempty"`
+	VerifiedAt    *int64      `json:"verified_restore_at_ms,omitempty"`
 }
 
 func backupCoverage(ctx context.Context, state *store.Store, report truenas.Report, selections map[string]truenas.Selection) ([]coverageRow, error) {
@@ -36,7 +39,7 @@ func backupCoverage(ctx context.Context, state *store.Store, report truenas.Repo
 		if d.Type != "FILESYSTEM" && d.Type != "VOLUME" {
 			continue
 		}
-		row := coverageRow{Dataset: d.ID, Repository: chosen[d.ID], Status: "not_selected"}
+		row := coverageRow{Dataset: d.ID, Repository: chosen[d.ID], Status: "not_selected", Evidence: "no_snapshot"}
 		added[d.ID] = true
 		if row.Repository != "" {
 			sel := selections[row.Repository]
@@ -60,6 +63,9 @@ func backupCoverage(ctx context.Context, state *store.Store, report truenas.Repo
 				}
 				if success != nil {
 					row.LastSuccessAt, row.LastSnapshot = success.FinishedAt, success.OutputSnapshot
+					if err := snapshotEvidence(ctx, state, &row, success.ID); err != nil {
+						return nil, err
+					}
 				}
 			}
 		} else if !strings.Contains(d.ID, "/") || !d.Dataset.Eligible() {
@@ -69,9 +75,43 @@ func backupCoverage(ctx context.Context, state *store.Store, report truenas.Repo
 	}
 	for repo, sel := range selections {
 		if !added[sel.Dataset] {
-			rows = append(rows, coverageRow{Dataset: sel.Dataset, Repository: repo, Status: "selected_unavailable"})
+			rows = append(rows, coverageRow{Dataset: sel.Dataset, Repository: repo, Status: "selected_unavailable", Evidence: "no_snapshot"})
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Dataset < rows[j].Dataset })
 	return rows, nil
+}
+
+// Evidence is about this exact recorded snapshot, not completeness of the
+// source. Inspection only reads local job/catalog history; no remote reads.
+func snapshotEvidence(ctx context.Context, state *store.Store, row *coverageRow, backupID int64) error {
+	row.Evidence = "recorded_only"
+	restore, err := state.VerifiedRestore(ctx, row.Repository, row.LastSnapshot, backupID)
+	if err != nil {
+		return err
+	}
+	lastEvidenceID := backupID
+	if restore != nil {
+		row.VerifiedAt = restore.FinishedAt
+		row.Evidence = "restore_verified"
+		lastEvidenceID = restore.ID
+	}
+	catalog, err := state.SnapshotCatalog(ctx, row.Repository)
+	if err != nil {
+		return err
+	}
+	if catalog.JobID <= lastEvidenceID {
+		return nil
+	}
+	row.CatalogAt = &catalog.CapturedAtMS
+	for _, entry := range catalog.Entries {
+		if entry.ID == row.LastSnapshot {
+			if restore == nil {
+				row.Evidence = "listed_in_catalog"
+			}
+			return nil
+		}
+	}
+	row.Evidence = "missing_from_catalog"
+	return nil
 }
