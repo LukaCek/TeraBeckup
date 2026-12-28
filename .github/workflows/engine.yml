@@ -22,7 +22,12 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install Restic for local integration test
-        run: sudo apt-get update -qq && sudo apt-get install -y restic
+        run: |
+          curl -fsSL https://github.com/restic/restic/releases/download/v0.18.0/restic_0.18.0_linux_amd64.bz2 -o "$RUNNER_TEMP/restic.bz2"
+          echo "98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bzip2 -dc "$RUNNER_TEMP/restic.bz2" > "$RUNNER_TEMP/restic"
+          sudo install -m 0755 "$RUNNER_TEMP/restic" /usr/local/bin/restic
+          restic version
       - name: Prepare disposable simulator mount root on GitHub runner
         run: sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /mnt/terabeckup-ci
       - run: go mod verify

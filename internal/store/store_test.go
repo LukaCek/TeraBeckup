@@ -72,7 +72,7 @@ func TestValidationAndPermissions(t *testing.T){
 func TestFreshSchemaSupportsCatalog(t *testing.T){
  s:=openTest(t,filepath.Join(t.TempDir(),"state"));ctx:=context.Background()
  var version int
- if err:=s.db.QueryRow("PRAGMA user_version").Scan(&version);err!=nil||version!=5{t.Fatal(version,err)}
+ if err:=s.db.QueryRow("PRAGMA user_version").Scan(&version);err!=nil||version!=6{t.Fatal(version,err)}
  j,err:=s.Enqueue(ctx,Spec{Repository:"test",Kind:Catalog});if err!=nil{t.Fatal(err)}
  j,ok,err:=s.Claim(ctx);if err!=nil||!ok{t.Fatal(j,ok,err)}
  if err:=s.FinishWithCatalog(ctx,j.ID,[]SnapshotEntry{});err!=nil{t.Fatal(err)}

@@ -39,6 +39,9 @@ jobs:
           docker build --platform linux/amd64 --label "org.opencontainers.image.revision=${CANDIDATE_SHA}" -t "$image" .
           docker run --rm --network none "$image" terabeckup -state-dir /work/smoke init-state
           bash scripts/ci-appliance-smoke.sh "$image"
+          docker run --rm --network none "$image" restic backup --help > "$RUNNER_TEMP/restic-backup-help"
+          grep -q -- '--read-concurrency' "$RUNNER_TEMP/restic-backup-help"
+          grep -q -- '--no-scan' "$RUNNER_TEMP/restic-backup-help"
           case "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" in linux/amd64) ;; *) exit 1 ;; esac
           printf 'CANDIDATE_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
       - name: Package immutable build for manual test
@@ -48,10 +51,11 @@ jobs:
           cp compose.truenas.rc.yaml artifact/
           cp examples/setup-plan.truenas.json artifact/
           cp docs/truenas-release-candidate.md artifact/README.md
+          cp docs/emergency-rescue.md artifact/EMERGENCY.md
           docker save "$CANDIDATE_IMAGE" | gzip -n > artifact/terabeckup-image.tar.gz
           docker image inspect --format '{{.Id}}' "$CANDIDATE_IMAGE" > artifact/IMAGE_ID
           printf '%s\n' "$CANDIDATE_IMAGE" > artifact/IMAGE_TAG
-          (cd artifact && sha256sum terabeckup-image.tar.gz compose.truenas.rc.yaml setup-plan.truenas.json IMAGE_ID IMAGE_TAG README.md > SHA256SUMS)
+          (cd artifact && sha256sum terabeckup-image.tar.gz compose.truenas.rc.yaml setup-plan.truenas.json IMAGE_ID IMAGE_TAG README.md EMERGENCY.md > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: terabeckup-truenas-${{ env.CANDIDATE_SHA }}

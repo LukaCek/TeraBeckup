@@ -59,6 +59,13 @@ func Load(path,stateDir string)(Config,string,error){
 	}
 	if c.TrueNAS!=nil{
 		if err:=c.TrueNAS.Validate(c.Repositories);err!=nil{return c,"",err}
+        for _,r:=range c.Repositories{
+            for _,source:=range c.TrueNAS.EmergencyFor(r.ID){
+                root:=source.Source
+                if contains(root,abs)||contains(root,c.TokenFile)||overlap(root,state)||contains(root,c.TrueNAS.Connection.APIKeyFile)||(c.TrueNAS.Connection.CAFile!=""&&contains(root,c.TrueNAS.Connection.CAFile)){return c,"",errors.New("emergency source overlaps private configuration or state")}
+            }
+        }
+
 		for _,r:=range c.Repositories{
 			for _,root:=range append(append([]string(nil),r.SourceRoots...),r.RestoreRoot){
 				if contains(root,c.TrueNAS.Connection.APIKeyFile)||(c.TrueNAS.Connection.CAFile!=""&&contains(root,c.TrueNAS.Connection.CAFile)){return c,"",errors.New("TrueNAS credential or CA overlaps a data root")}

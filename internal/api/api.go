@@ -28,6 +28,7 @@ type Server struct{
 	state *store.Store
 	repos map[string]*repository.Manager
 	tokenHash [32]byte
+	emergencyOnly bool
 }
 
 func New(state *store.Store,repos map[string]*repository.Manager,token string,nas ...*truenas.Inventory)(http.Handler,error){
@@ -48,6 +49,8 @@ func New(state *store.Store,repos map[string]*repository.Manager,token string,na
 	if len(nas)>1{return nil,errors.New("only one TrueNAS inventory is supported")}
 	if len(nas)==1&&nas[0]!=nil{
 		inventory:=nas[0]
+		s.emergencyOnly=inventory.EmergencyEnabled()
+		if s.emergencyOnly{s.registerEmergency(mux,inventory)}
 		mux.HandleFunc("GET /v1/truenas",func(w http.ResponseWriter,r *http.Request){
 			ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
 			report,err:=inventory.Inspect(ctx);if err!=nil{fail(w,503,"truenas_unavailable");return}
@@ -121,6 +124,7 @@ func(s *Server)job(w http.ResponseWriter,r *http.Request){
 func(s *Server)submit(w http.ResponseWriter,r *http.Request){
 	var spec store.Spec
 	if !decode(w,r,&spec){return}
+	if spec.EmergencyPoolGUID!=""||(s.emergencyOnly&&(spec.Kind==store.Backup||spec.Kind==store.Prune)){fail(w,400,"ordinary_job_disabled_in_emergency");return}
 	m:=s.repos[spec.Repository]
 	if m==nil{fail(w,404,"unknown_repository");return}
 	if err:=m.ValidateSpec(spec);err!=nil{fail(w,400,"invalid_job");return}
@@ -137,6 +141,7 @@ func(s *Server)schedules(w http.ResponseWriter,r *http.Request){
 func(s *Server)putSchedule(w http.ResponseWriter,r *http.Request){
 	var v store.Schedule
 	if !decode(w,r,&v){return}
+	if s.emergencyOnly&&v.Enabled{fail(w,400,"schedules_paused_in_emergency");return}
 	if v.ID!=""&&v.ID!=r.PathValue("id"){fail(w,400,"id_mismatch");return}
 	v.ID=r.PathValue("id")
 	m:=s.repos[v.Repository]

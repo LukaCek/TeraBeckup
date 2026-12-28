@@ -63,3 +63,7 @@ See [Phase 3 architecture and validation plan](docs/phase-3.md). The optional Tr
 ## Web UI development
 
 The Go service embeds its own browser UI at `/`. Use the isolated local demo and open http://127.0.0.1:8080 (private Codespaces forwarding only). Enter the private demo API token locally; the browser keeps it in memory only. See [Phase 4](docs/phase-4.md). No public deployment or real data yet.
+
+## Emergency rescue (experimental candidate)
+
+See [Emergency rescue](docs/emergency-rescue.md). Only manually confirmed, separately approved read-only datasets on a readable pool; no automatic retries, changes to source, or production certification.

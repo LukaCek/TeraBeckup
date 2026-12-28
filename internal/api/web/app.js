@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 let token="",generation=0,refreshing=false,timer=null,localMode=false;
 const rateTracker=new BackupRateTracker();
 let nasCoverage=null;
+let emergencyRows=[],emergencyOrder=[],emergencyFresh=false,emergencyBusy=false;
 const stateNames=new Set(["succeeded","failed","interrupted","running","queued","canceled","online","degraded","blocked","allowed"]);
 function put(id,value){$(id).textContent=String(value);}
 function status(value){const s=document.createElement("span");s.textContent=String(value);s.className="state";const k=String(value).toLowerCase();if(stateNames.has(k))s.classList.add(k);return s;}
@@ -41,10 +42,10 @@ function progress(j){
  div.append(details);return div;
 }
 function renderJobs(id,jobs){
- table(id,["ID","Repository","Operation","State","Progress","Created","Result","Action"],jobs.map(j=>[j.id,j.spec.repository,j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),j.result_code||"—",cancelButton(j)]),"No jobs to display.");
+ table(id,["ID","Repository","Operation","State","Progress","Created","Result","Action"],jobs.map(j=>[j.id,j.spec.repository,j.spec.emergency_pool_guid?"Emergency · "+j.spec.source:j.spec.kind,status(j.state),progress(j),date(j.created_at_ms),[j.result_code,j.partial_snapshot_id?"Partial: "+j.partial_snapshot_id:"",j.read_errors?"Reported errors: "+j.read_errors:"",j.read_error_examples?.length?"Examples: "+j.read_error_examples.join(", "):"",j.spec.emergency_pool_guid&&j.snapshot_id?"Live snapshot: "+j.snapshot_id:""].filter(Boolean).join(" · ")||"—",cancelButton(j)]),"No jobs to display.");
 }
 function lock(message=""){
- nasCoverage=null;$("nas-search").value="";$("nas-attention").checked=false;
+ resetEmergency();nasCoverage=null;$("nas-search").value="";$("nas-attention").checked=false;
  generation++;token="";refreshing=false;rateTracker.clear();put("last-refresh","Not connected.");clearControls();clearRestore();clearInterval(enrollTimer);enrollTimer=null;clearQR();put("enroll-status","Not checked.");$("enroll-start").disabled=true;$("enroll-cancel").disabled=true;clearInterval(timer);timer=null;
  $("app").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("token").value="";
  put("connection","Disconnected");put("login-error",message);put("notice","");
@@ -63,7 +64,7 @@ async function refresh(){
   updateRestoreRepos();
   watchCatalogJob(jobs);
   put("repo-count",repos.length);put("running-count",jobs.filter(j=>j.state==="running").length);put("queued-count",jobs.filter(j=>j.state==="queued").length);put("block-count",blocks.length);
-  const last=jobs.find(j=>j.spec.kind==="backup"&&j.state==="succeeded");put("last-backup",last?last.spec.repository+" · "+date(last.finished_at_ms):"No successful backup in recent history.");
+  const last=jobs.find(j=>j.spec.kind==="backup"&&!j.spec.emergency_pool_guid&&j.state==="succeeded");put("last-backup",last?last.spec.repository+" · "+date(last.finished_at_ms):"No successful backup in recent history.");
   renderJobs("active-jobs",jobs.filter(j=>["running","queued"].includes(j.state)));renderJobs("jobs",jobs);
   table("repositories",["ID","Backend","Approved source roots","Restore root"],repos.map(r=>[r.id,r.backend,r.restore_only?"Restore only":r.source_roots.join(", "),r.restore_root]),"No configured repositories.");
   table("blocks",["Repository","Job","Reason","Since"],blocks.map(b=>[b.repository,b.job_id,b.reason,date(b.since_ms)]),"No repository recovery blocks.");
@@ -339,3 +340,62 @@ resetSchedule();
  }catch(e){if(localMode)lock(e.message);}
  finally{button.disabled=false;}
 })();
+
+function resetEmergency(){
+ emergencyRows=[];emergencyOrder=[];emergencyFresh=false;
+ $("emergency-repo").replaceChildren();$("emergency-datasets").replaceChildren();
+ $("emergency-confirm").checked=false;$("emergency-submit").disabled=true;
+ put("emergency-capacity","Free space not checked. The worker rechecks before every dataset.");put("emergency-status","Mode not checked.");put("emergency-order","");put("emergency-message","");
+}
+function renderEmergency(){
+ const repo=$("emergency-repo").value;
+ emergencyOrder=emergencyOrder.filter(id=>emergencyRows.some(x=>x.repository===repo&&x.dataset===id&&x.available));
+ const target=$("emergency-datasets");target.replaceChildren();
+ for(const row of emergencyRows.filter(x=>x.repository===repo)){
+  const label=document.createElement("label");label.className="checkbox-label";
+  const c=document.createElement("input");c.type="checkbox";c.disabled=!row.available||!emergencyFresh||emergencyBusy;
+  c.checked=emergencyOrder.includes(row.dataset);
+  c.addEventListener("change",()=>{if(c.checked)emergencyOrder.push(row.dataset);else emergencyOrder=emergencyOrder.filter(x=>x!==row.dataset);$("emergency-confirm").checked=false;renderEmergency();});
+  label.append(c,document.createTextNode(row.dataset+" · "+bytes(row.used_bytes)+" · "+(row.available?row.pool_status:row.reason)));
+  target.append(label);
+ }
+ put("emergency-order",emergencyOrder.length?"Rescue order: "+emergencyOrder.join(" → "):"No dataset selected.");
+ $("emergency-submit").disabled=!token||!emergencyFresh||emergencyBusy||!repo||!emergencyOrder.length||!$("emergency-confirm").checked;
+}
+async function inspectEmergency(){
+ if(!token||emergencyBusy)return;
+ const seq=generation;resetEmergency();emergencyBusy=true;
+ put("emergency-status","Reading storage metadata only…");
+ try{
+  const rows=await request("/v1/truenas/emergency");
+  if(seq!==generation)return;
+  emergencyRows=rows;emergencyFresh=true;
+  const repos=[...new Set(rows.map(x=>x.repository))];
+  options("emergency-repo",repos,repos.length===1?repos[0]:undefined);
+  for(const opt of $("emergency-repo").options){const row=rows.find(x=>x.repository===opt.value);if(row?.backend)opt.textContent=opt.value+" ("+row.backend+")";}
+  put("emergency-status","Emergency mode enabled; ordinary backups paused.");
+ }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else put("emergency-status",e.status===404?"Emergency mode is not enabled.":"Unavailable: "+e.message);}}
+ finally{emergencyBusy=false;if(seq===generation)renderEmergency();}
+}
+$("emergency-refresh").addEventListener("click",inspectEmergency);
+$("emergency-capacity-check").addEventListener("click",async()=>{
+ const repository=$("emergency-repo").value,seq=generation;if(!token||!repository)return;
+ put("emergency-capacity","Checking destination metadata…");
+ try{const x=await request("/v1/truenas/emergency/capacity?repository="+encodeURIComponent(repository));if(seq===generation&&repository===$("emergency-repo").value)put("emergency-capacity",(x.free_bytes/1024**3).toFixed(2)+" GiB free. Source estimates are not upload sizes.");}
+ catch(e){if(seq===generation&&repository===$("emergency-repo").value)put("emergency-capacity","Free space unavailable; rescue will refuse to start if quota is unknown.");}
+});
+$("emergency-repo").addEventListener("change",()=>{put("emergency-capacity","Free space not checked. The worker rechecks before every dataset.");emergencyOrder=[];$("emergency-confirm").checked=false;renderEmergency();});
+$("emergency-confirm").addEventListener("change",renderEmergency);
+$("emergency-submit").addEventListener("click",async()=>{
+ if(!token||!emergencyFresh||emergencyBusy||!$("emergency-confirm").checked||!emergencyOrder.length)return;
+ const repository=$("emergency-repo").value,datasets=[...emergencyOrder],seq=generation;
+ const backend=emergencyRows.find(x=>x.repository===repository)?.backend||"configured destination";
+ if(!confirm("Start best-effort read-only rescue to "+repository+" ("+backend+") in this order? "+datasets.join(" → ")))return;
+ emergencyBusy=true;renderEmergency();
+ try{
+  const jobs=await request("/v1/truenas/emergency",token,"POST",{repository,datasets,confirmed:true});
+  if(seq!==generation)return;
+  resetEmergency();put("emergency-message","Rescue queued: "+jobs.map(x=>"#"+x.id).join(", ")+". Track results in Jobs.");await refresh();
+ }catch(e){if(seq===generation){if(e.status===401)lock(e.message);else{emergencyFresh=false;put("emergency-message","Rescue was not confirmed. Refresh and check Jobs before submitting again. "+e.message);}}}
+ finally{emergencyBusy=false;if(seq===generation)renderEmergency();}
+});

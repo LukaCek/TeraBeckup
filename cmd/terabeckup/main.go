@@ -123,20 +123,30 @@ func run(ctx context.Context,args []string)error{
 			if !truenas.SupportedVersion(version){return errors.New("unsupported TrueNAS version; initial target is 25.10.x")}
 			journal,err=truenas.OpenJournal(*dir);if err!=nil{return err}
 			inventory=truenas.NewInventory(nasClient,c.TrueNAS.Selections,journal)
+			inventory.EnableEmergency(*c.TrueNAS)
 		}
 		managers:=make(map[string]*repository.Manager,len(c.Repositories))
 		runners:=make(map[string]engine.Runner,len(c.Repositories))
 		bindings:=make([]store.Binding,0,len(c.Repositories))
 		for _,r:=range c.Repositories{
-			m,err:=repository.New(r,*restic,*rclone);if err!=nil{return fmt.Errorf("repository configuration invalid: %w",err)}
+			newManager:=repository.New
+			if c.TrueNAS!=nil&&c.TrueNAS.EmergencyMode{newManager=repository.NewForEmergency}
+			m,err:=newManager(r,*restic,*rclone);if err!=nil{return fmt.Errorf("repository configuration invalid: %w",err)}
 			managers[r.ID]=m
 			binding:=m.Binding()
 			if c.TrueNAS==nil{runners[r.ID]=m}else{
 				selection:=c.TrueNAS.Selections[r.ID]
 				if err:=m.EnableSnapshotOnly(selection.Source);err!=nil{return err}
 				runner,err:=truenas.NewRunner(nasClient,m,journal,r.ID,selection);if err!=nil{return err}
-				runners[r.ID]=runner
-				binding=c.TrueNAS.Bind(binding)
+				if c.TrueNAS.EmergencyMode {
+                    selections:=c.TrueNAS.EmergencyFor(r.ID)
+                    roots:=make([]string,0,len(selections))
+                    for _,sel:=range selections{roots=append(roots,sel.Source)}
+                    if err:=m.EnableEmergencySources(roots);err!=nil{return err}
+                    if err:=runner.EnableEmergency(nasClient,m,selections);err!=nil{return err}
+                }
+                runners[r.ID]=runner
+                binding=c.TrueNAS.Bind(binding)
 			}
 			bindings=append(bindings,binding)
 		}
@@ -150,7 +160,9 @@ func run(ctx context.Context,args []string)error{
    handler,err=api.WithLocalAccount(*dir,token,"dashboard",handler)
    if err!=nil{return err}
   }
-		return serve(ctx,*listen,engine.New(s,runners),handler)
+		worker:=engine.New(s,runners)
+		if c.TrueNAS!=nil&&c.TrueNAS.EmergencyMode{worker.EmergencyOnly()}
+		return serve(ctx,*listen,worker,handler)
 	}
 	return errors.New("unknown command")
 }

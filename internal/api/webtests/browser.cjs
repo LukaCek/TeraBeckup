@@ -111,6 +111,37 @@ async function main(){
   await text("nas-status","TrueNAS mode is not configured");
   assert.equal(await page.locator("#nas-datasets").textContent(),"");
   console.log("PASS backup coverage display with synthetic NAS inventory and stale state clearing");
+  await tab("emergency");
+  await page.locator("#emergency-refresh").click();
+  await text("emergency-status","Emergency mode is not enabled");
+  let rescueRequest=null;
+  await page.route("**/v1/truenas/emergency",r=>{
+   if(r.request().method()==="POST"){
+    rescueRequest=r.request().postDataJSON();return r.fulfill({status:202,json:[{id:101},{id:102}]});
+   }
+   return r.fulfill({json:[
+    {repository:"demo",dataset:"tank/docs",available:true,pool_status:"DEGRADED",used_bytes:1024},
+    {repository:"demo",dataset:"tank/photos",available:true,pool_status:"DEGRADED",used_bytes:2048},
+    {repository:"demo",dataset:"tank/locked",available:false,reason:"emergency_dataset_unavailable"}
+   ]});
+  });
+  await page.locator("#emergency-refresh").click();
+  await text("emergency-status","Emergency mode enabled");
+  await page.route("**/v1/truenas/emergency/capacity?repository=demo",r=>r.fulfill({json:{free_bytes:2147483648}}));
+  await page.locator("#emergency-capacity-check").click();
+  await text("emergency-capacity","2.00 GiB free");
+  await page.unroute("**/v1/truenas/emergency/capacity?repository=demo");
+  const checkboxes=page.locator("#emergency-datasets input");
+  assert.equal(await checkboxes.nth(2).isDisabled(),true);
+  await checkboxes.nth(1).check();await checkboxes.nth(0).check();
+  await text("emergency-order","tank/photos → tank/docs");
+  assert.equal(await page.locator("#emergency-submit").isDisabled(),true);
+  await page.locator("#emergency-confirm").check();
+  await page.locator("#emergency-submit").click();
+  await text("emergency-message","Rescue queued: #101, #102");
+  assert.deepEqual(rescueRequest,{repository:"demo",datasets:["tank/photos","tank/docs"],confirmed:true});
+  await page.unroute("**/v1/truenas/emergency");
+  console.log("PASS emergency UI explicit priority and confirmation (synthetic endpoint)");
   await tab("setup");
   await text("enroll-status","QR enrollment is disabled");
   await page.setViewportSize({width:390,height:844});
