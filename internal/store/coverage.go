@@ -14,7 +14,7 @@ func (s *Store) BackupHistory(ctx context.Context, repository, source string) (l
 	if err = spec.Validate(); err != nil {
 		return
 	}
-	const scope = " FROM jobs WHERE repository=? AND source=? AND kind='backup'"
+	const scope = " FROM jobs WHERE repository=? AND source=? AND kind='backup' AND emergency_pool_guid=''"
 	last, err = s.coverageJob(ctx, "SELECT "+columns+scope+" ORDER BY id DESC LIMIT 1", repository, source)
 	if err != nil || last == nil {
 		return

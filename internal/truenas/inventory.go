@@ -2,6 +2,7 @@ package truenas
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,7 @@ type Dataset struct{
 	Locked *bool `json:"locked"`
 	Encrypted *bool `json:"encrypted"`
 	KeyLoaded *bool `json:"key_loaded"`
+	Used json.RawMessage `json:"used,omitempty"`
 }
 
 func validDataset(id string)bool{

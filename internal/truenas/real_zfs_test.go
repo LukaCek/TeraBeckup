@@ -59,4 +59,27 @@ func TestRealZFSContainerRoundTrip(t *testing.T) {
  got,err:=os.ReadFile(filepath.Join(target,"note.txt"));if err!=nil||!bytes.Equal(got,before){t.Fatalf("restore mismatch: %q %v",got,err)}
  j.ID=3;j.Spec=store.Spec{Repository:c.ID,Kind:store.Check}
  if err:=m.Run(ctx,j,nil);err!=nil{t.Fatal(err)}
+ // Emergency uses another explicitly mounted disposable readonly dataset.
+ // Its source is not part of the ordinary snapshot lifecycle.
+ rescue:=os.Getenv("TRUENAS_REAL_ZFS_RESCUE")
+ rescueID:=strings.SplitN(dataset,"/",2)[0]+"/rescue"
+ if rescue!="/mnt/"+rescueID{t.Fatal("missing disposable emergency fixture")}
+ if err:=verifyEmergencyMount(rescue,rescueID);err!=nil{t.Fatalf("rescue live mount not read-only: %v",err)}
+ f,err=os.OpenFile(filepath.Join(rescue,"write-probe","must-not-exist"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if err==nil{f.Close();t.Fatal("rescue live bind unexpectedly writable")}
+ if !errors.Is(err,syscall.EROFS){t.Fatal("rescue bind must return EROFS",err)}
+ if err=m.EnableEmergencySources([]string{rescue});err!=nil{t.Fatal(err)}
+ j.ID=4;j.Spec=store.Spec{Repository:c.ID,Kind:store.Backup,Source:rescue,EmergencyPoolGUID:"123"}
+ if err=m.Run(ctx,j,nil);err==nil{t.Fatal("ordinary runner accepted rescue")}
+ partial:=&summaryDetector{}
+ err=m.RunEmergency(ctx,j,partial)
+ var classified interface{JobResultCode()string}
+ if !errors.As(err,&classified)||classified.JobResultCode()!="emergency_partial_snapshot"||!store.ValidSnapshot(partial.id){t.Fatal("partial snapshot not confirmed",err,partial.id)}
+ recovered:=filepath.Join(restore,"emergency")
+ j.ID=5;j.Spec=store.Spec{Repository:c.ID,Kind:store.Restore,Snapshot:partial.id,Target:recovered}
+ if err=m.Run(ctx,j,nil);err!=nil{t.Fatal(err)}
+ readable,err:=os.ReadFile(filepath.Join(recovered,"readable.txt"))
+ if err!=nil||string(readable)!="readable emergency file\n"{t.Fatal("rescue restore mismatch",err)}
+ if _,err=os.Stat(filepath.Join(recovered,"unreadable.txt"));!os.IsNotExist(err){t.Fatal("unexpected unreadable file",err)}
+
 }

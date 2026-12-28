@@ -18,6 +18,8 @@ type Settings struct{
 	EnableSnapshots bool `json:"enable_snapshots"`
 	Connection ConnectionConfig `json:"connection"`
 	Selections map[string]Selection `json:"selections"`
+	EmergencyMode bool `json:"emergency_mode,omitempty"`
+	EmergencySelections map[string][]Selection `json:"emergency_selections,omitempty"`
 }
 
 // In TrueNAS mode all repositories must have an explicit, exact dataset
@@ -33,7 +35,20 @@ func(s Settings)Validate(repos []repository.Config)error{
 			if overlap(v.Source,other.RestoreRoot)||(filepath.IsAbs(other.Location)&&overlap(v.Source,other.Location)){return errors.New("TrueNAS source overlaps restore or local repository")}
 		}
 	}
-	return nil
+    if len(s.EmergencySelections)>0&&!s.EmergencyMode{return errors.New("emergency sources require explicit emergency mode")}
+    rescueSeen:=map[string]bool{}
+    for repo,list:=range s.EmergencySelections{
+        if _,ok:=s.Selections[repo];!ok||len(list)==0||len(list)>32{return errors.New("invalid emergency repository selection")}
+        for _,v:=range list{
+            if v.Validate()!=nil||rescueSeen[v.Dataset]{return errors.New("invalid or duplicate emergency dataset")}
+            rescueSeen[v.Dataset]=true
+            for _,other:=range repos{
+                if overlap(v.Source,other.RestoreRoot)||(filepath.IsAbs(other.Location)&&overlap(v.Source,other.Location))||
+                    containsPath(v.Source,other.PasswordFile)||(other.RcloneConfig!=""&&containsPath(v.Source,other.RcloneConfig)){return errors.New("emergency source overlaps private or writable paths")}
+            }
+        }
+    }
+    return nil
 }
 func containsPath(root,path string)bool{
 	rel,err:=filepath.Rel(root,path)
@@ -74,6 +89,8 @@ type Inventory struct{
 	client *Client
 	selections map[string]Selection
 	journal *Journal
+	emergency map[string][]Selection
+	emergencyVerify func(string,string)error
 }
 func NewInventory(c *Client,selections map[string]Selection,journal *Journal)*Inventory{
 	copyOf:=map[string]Selection{};for k,v:=range selections{copyOf[k]=v}
@@ -113,3 +130,21 @@ func (i *Inventory) Selections() map[string]Selection {
  for repo,selection:=range i.selections{out[repo]=selection}
  return out
 }
+
+// EmergencyFor returns the explicitly approved roots for a repository. If no
+// extra list was configured, the existing normal exact dataset is the only
+// candidate. Changing this allow-list does not rebind normal history.
+func(s Settings)EmergencyFor(repo string)[]Selection{
+ if !s.EmergencyMode{return nil}
+ if explicit,ok:=s.EmergencySelections[repo];ok{return append([]Selection(nil),explicit...)}
+ if v,ok:=s.Selections[repo];ok{return []Selection{v}}
+ return nil
+}
+
+func(i *Inventory)EnableEmergency(s Settings){
+ if !s.EmergencyMode{return}
+ i.emergency=map[string][]Selection{}
+ for repo:=range i.selections{i.emergency[repo]=s.EmergencyFor(repo)}
+ i.emergencyVerify=verifyEmergencyMount
+}
+func(i *Inventory)EmergencyEnabled()bool{return i.emergency!=nil}

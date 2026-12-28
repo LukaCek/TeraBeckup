@@ -50,3 +50,11 @@ func TestRefusesUnresolvedJob(t *testing.T){
 	e:=New(s,nil)
 	if err:=e.Serve(context.Background(),time.Second);!errors.Is(err,ErrUnresolvedJob){t.Fatal(err)}
 }
+
+func TestEmergencyErrorExamplesBoundedAndRelative(t *testing.T){
+ p:=&progressWriter{emergencySource:"/mnt/tank/photos"}
+ p.parse([]byte(`{"message_type":"error","item":"/mnt/tank/photos/private.txt"}`))
+ p.parse([]byte(`{"message_type":"error","item":"/etc/outside"}`))
+ p.parse([]byte(`{"message_type":"error","item":"nested/other.txt"}`))
+ if p.readErrors!=3||len(p.readErrorExamples)!=2||p.readErrorExamples[0]!="private.txt"||p.readErrorExamples[1]!="nested/other.txt"{t.Fatal(p)}
+}

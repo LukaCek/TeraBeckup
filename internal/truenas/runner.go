@@ -36,6 +36,7 @@ type Runner struct{
 	repository string
 	verify func(string,string)error
 	poll time.Duration
+	emergency *EmergencyRunner
 }
 
 func NewRunner(client *Client,base backupRunner,journal *Journal,repository string,selection Selection)(*Runner,error){
@@ -54,6 +55,7 @@ func(r *Runner)Run(ctx context.Context,j store.Job,output io.Writer)error{
 	// Never allow recovery to clear a repository block while an uncertain ZFS
 	// mutation is still recorded. Reconcile offline first.
 	if _,pending,err:=r.journal.Pending(r.repository);err!=nil||pending{return jobError("truenas_snapshot_pending")}
+	if j.Spec.EmergencyPoolGUID!=""{if r.emergency==nil{return jobError("emergency_disabled")};return r.emergency.Run(ctx,j,output)}
 	if j.Spec.Kind!=store.Backup{return r.base.Run(ctx,j,output)}
 	if j.Spec.Source!=r.selection.Source{return jobError("truenas_selection_invalid")}
 	if err:=ctx.Err();err!=nil{return err}

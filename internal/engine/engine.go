@@ -19,6 +19,7 @@ type Runner interface{
 type Engine struct{
 	state *store.Store
 	runners map[string]Runner
+	emergencyOnly bool
 }
 
 func New(state *store.Store,runners map[string]Runner)*Engine{
@@ -26,6 +27,9 @@ func New(state *store.Store,runners map[string]Runner)*Engine{
 	for id,r:=range runners{copyOf[id]=r}
 	return &Engine{state:state,runners:copyOf}
 }
+
+// EmergencyOnly leaves ordinary backup jobs and schedules untouched.
+func(e *Engine)EmergencyOnly()*Engine{e.emergencyOnly=true;return e}
 
 // Serve is intentionally single-worker. It will not take over a job left
 // running by another process; this requires an explicit recovery workflow.
@@ -43,8 +47,10 @@ func(e *Engine)ServeReady(ctx context.Context,poll time.Duration,ready chan<-str
 	defer ticker.Stop()
 	for{
 		if ctx.Err()!=nil{return nil}
-		if _,err:=e.state.EnqueueDue(ctx,time.Now());err!=nil{if ctx.Err()!=nil{return nil};return err}
-		j,ok,err:=e.state.Claim(ctx)
+		if !e.emergencyOnly {if _,err:=e.state.EnqueueDue(ctx,time.Now());err!=nil{if ctx.Err()!=nil{return nil};return err}}
+        claim:=e.state.Claim
+        if e.emergencyOnly{claim=e.state.ClaimEmergency}
+        j,ok,err:=claim(ctx)
 		if err!=nil{if ctx.Err()!=nil{return nil};return err}
 		if ok{
 			if err:=e.execute(ctx,j);err!=nil{return err}
@@ -57,9 +63,13 @@ func(e *Engine)ServeReady(ctx context.Context,poll time.Duration,ready chan<-str
 func(e *Engine)execute(ctx context.Context,j store.Job)error{
 	state,code:=store.Failed,"unknown_repository"
 	snapshot:=""
+	partial:=""
+	var readErrors int64
+	var readErrorExamples []string
 	var catalog []store.SnapshotEntry
 	if r:=e.runners[j.Spec.Repository];r!=nil{
 		p:=&progressWriter{state:e.state,id:j.ID}
+		if j.Spec.EmergencyPoolGUID!=""{p.emergencySource=j.Spec.Source}
 		runCtx,stop:=context.WithCancel(ctx)
 		watchDone:=make(chan struct{})
 		go e.watchCancel(runCtx,j.ID,stop,watchDone)
@@ -76,6 +86,7 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 			state,code=store.Failed,"restic_failed"
 			var classified interface{JobResultCode()string}
 			if errors.As(err,&classified){code=classified.JobResultCode()}
+			if code=="emergency_partial_snapshot"{if store.ValidSnapshot(p.snapshot){partial=p.snapshot}else{code="emergency_partial_unconfirmed"}}
 		default:
 			state,code=store.Succeeded,"ok"
 			if j.Spec.Kind==store.Prune{code="dry_run"}
@@ -86,14 +97,21 @@ func(e *Engine)execute(ctx context.Context,j store.Job)error{
 			}
 			if j.Spec.Kind==store.Backup{
 				if store.ValidSnapshot(p.snapshot){snapshot=p.snapshot}else{state,code=store.Interrupted,"snapshot_id_unconfirmed"}
+                if j.Spec.EmergencyPoolGUID!=""&&snapshot!=""{code="emergency_live_snapshot_listed"}
+				if j.Spec.EmergencyPoolGUID!=""&&p.readErrors>0 {
+                    if snapshot!=""{partial=snapshot;snapshot="";state,code=store.Failed,"emergency_partial_snapshot"}else{state,code=store.Interrupted,"emergency_partial_unconfirmed"}
+                }
 			}
 		}
+		readErrors=p.readErrors
+		readErrorExamples=p.readErrorExamples
 	}
 	// The service context may have been canceled. The terminal write must
 	// still have a bounded independent context.
 	save,cancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer cancel()
 	if catalog!=nil&&state==store.Succeeded{return e.state.FinishWithCatalog(save,j.ID,catalog)}
+	if j.Spec.EmergencyPoolGUID!=""{return e.state.FinishEmergency(save,j.ID,state,code,snapshot,partial,readErrors,readErrorExamples...)}
 	return e.state.FinishWithSnapshot(save,j.ID,state,code,snapshot)
 }
 

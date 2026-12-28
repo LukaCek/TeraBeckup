@@ -33,7 +33,7 @@ CREATE TABLE jobs (
  recovery_check INTEGER NOT NULL DEFAULT 0 CHECK(recovery_check IN (0,1)),
  output_snapshot TEXT NOT NULL DEFAULT ''
 );
-INSERT INTO jobs (`+columns+`) SELECT `+columns+` FROM jobs_v4;
+INSERT INTO jobs (`+columnsV5+`) SELECT `+columnsV5+` FROM jobs_v4;
 CREATE TABLE repository_blocks (
  repository TEXT PRIMARY KEY,
  job_id INTEGER NOT NULL REFERENCES jobs(id),
@@ -86,7 +86,7 @@ func saveCatalog(ctx context.Context,tx *sql.Tx,repo string,id,now int64,entries
 }
 func(s *Store)FinishWithCatalog(ctx context.Context,id int64,entries []SnapshotEntry)error{
  if !validCatalog(entries){return ErrInvalid}
- return s.finish(ctx,id,Succeeded,"ok","",entries)
+ return s.finish(ctx,id,Succeeded,"ok","",entries,"",0,nil)
 }
 func(s *Store)SnapshotCatalog(ctx context.Context,repo string)(SnapshotCatalog,error){
  v:=SnapshotCatalog{Repository:repo,Entries:[]SnapshotEntry{}}

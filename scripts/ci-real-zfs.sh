@@ -9,6 +9,7 @@ work=$(mktemp -d "$RUNNER_TEMP/terabeckup-zfs.XXXXXXXX")
 pool="tbci_$(openssl rand -hex 8)"
 dataset="$pool/data"
 source="/mnt/$pool/data"
+rescue="/mnt/$pool/rescue"
 name="terabeckup-1-$(openssl rand -hex 12)"
 container="tbci-$(openssl rand -hex 8)"
 created=0
@@ -37,15 +38,25 @@ sudo chmod 0755 "$source"
 printf 'before-snapshot\n' | sudo tee "$source/note.txt" >/dev/null
 sudo chmod 0644 "$source/note.txt"
 sudo install -d -m 0777 "$source/write-probe"
+# A second disposable filesystem for read-only emergency recovery. The
+# permission-denied synthetic file proves partial outcomes without disk damage.
+sudo zfs create -o mountpoint="$rescue" "$pool/rescue"
+sudo chmod 0755 "$rescue"
+sudo install -d -m 0777 "$rescue/write-probe"
+printf 'readable emergency file\n' | sudo tee "$rescue/readable.txt" >/dev/null
+sudo chmod 0644 "$rescue/readable.txt"
+printf 'synthetically unreadable\n' | sudo tee "$rescue/unreadable.txt" >/dev/null
+sudo chmod 0000 "$rescue/unreadable.txt"
 # Explicitly arrange propagation on this disposable mount, not the host root.
 sudo mount --make-shared "$source"
 start_container() {
   docker run -d --name "$container" --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 \
     --mount "type=bind,src=$source,dst=$source,readonly,bind-propagation=rslave" \
+    --mount "type=bind,src=$rescue,dst=$rescue,readonly" \
     --mount "type=bind,src=$RUNNER_TEMP/real-zfs.test,dst=/real-zfs.test,readonly" \
     -e "TRUENAS_REAL_ZFS_SOURCE=$source" -e "TRUENAS_REAL_ZFS_DATASET=$dataset" \
-    -e "TRUENAS_REAL_ZFS_SNAPSHOT=$name" terabeckup:zfs-ci sleep 600
+    -e "TRUENAS_REAL_ZFS_SNAPSHOT=$name" -e "TRUENAS_REAL_ZFS_RESCUE=$rescue" terabeckup:zfs-ci sleep 600
   container_started=1
 }
 
