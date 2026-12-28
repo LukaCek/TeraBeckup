@@ -32,7 +32,7 @@
 <section id="view-emergency" hidden><article class="panel"><h2>Emergency rescue · read-only source</h2>
 <p>This is an explicitly enabled, best-effort live-copy mode, not a normal verified ZFS snapshot. Choose important small datasets first. No snapshots, pool repairs or automatic retries. If a rescue reports a partial snapshot, files may be missing; verify the destination before trusting it.</p>
 <p id="emergency-status" role="status">Mode not checked.</p><button id="emergency-refresh">Inspect approved datasets</button>
-<label for="emergency-repo">Destination repository</label><select id="emergency-repo"></select>
+<label for="emergency-repo">Destination repository</label><select id="emergency-repo"></select><button id="emergency-capacity-check">Check destination free space</button><p id="emergency-capacity" role="status">Free space not checked. The worker rechecks before every dataset.</p>
 <p class="muted">Click datasets in rescue order (first selected first). Size is ZFS metadata, not a file count or exact upload size. Only individually approved, mounted read-only datasets are available.</p>
 <div id="emergency-datasets"></div><p id="emergency-order" role="status"></p>
 <label class="checkbox-label"><input id="emergency-confirm" type="checkbox"> I understand that this copies live readable files from the selected datasets only and can yield an incomplete copy.</label>

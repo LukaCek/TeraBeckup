@@ -34,6 +34,19 @@ func (s *Server) registerEmergency(mux *http.ServeMux, inventory emergencyInvent
 		}
 		respond(w, 200, rows)
 	})
+	mux.HandleFunc("GET /v1/truenas/emergency/capacity", func(w http.ResponseWriter, r *http.Request) {
+		m := s.repos[r.URL.Query().Get("repository")]
+		if m == nil || m.Info().RestoreOnly {
+			fail(w, 400, "invalid_destination")
+			return
+		}
+		free, err := m.EmergencyCapacity(r.Context())
+		if err != nil {
+			fail(w, 503, "emergency_destination_capacity_unavailable")
+			return
+		}
+		respond(w, 200, map[string]uint64{"free_bytes": free})
+	})
 	mux.HandleFunc("POST /v1/truenas/emergency", func(w http.ResponseWriter, r *http.Request) {
 		var input emergencyInput
 		if !decode(w, r, &input) {

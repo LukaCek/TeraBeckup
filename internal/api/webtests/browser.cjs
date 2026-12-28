@@ -127,6 +127,10 @@ async function main(){
   });
   await page.locator("#emergency-refresh").click();
   await text("emergency-status","Emergency mode enabled");
+  await page.route("**/v1/truenas/emergency/capacity?repository=demo",r=>r.fulfill({json:{free_bytes:2147483648}}));
+  await page.locator("#emergency-capacity-check").click();
+  await text("emergency-capacity","2.00 GiB free");
+  await page.unroute("**/v1/truenas/emergency/capacity?repository=demo");
   const checkboxes=page.locator("#emergency-datasets input");
   assert.equal(await checkboxes.nth(2).isDisabled(),true);
   await checkboxes.nth(1).check();await checkboxes.nth(0).check();

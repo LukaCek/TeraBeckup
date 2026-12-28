@@ -26,6 +26,9 @@ a qualified storage recovery specialist; this feature is not disk repair.
   No consistency snapshot is made: stop external writers before treating a
   result as coherent. Restic deduplicates and encrypts into the selected
   existing repository. The account/password/remote location do not change.
+  Before every dataset, the existing destination adapter queries free space;
+  unknown/unavailable or zero capacity refuses the copy. A positive quota
+  is not proof that the dataset fits; compare it to estimated source usage.
 - Records an ordinary success **only for a clean emergency operation with a
   matching snapshot ID and job identity listed in the destination catalog**.
   This distinct live-copy result never upgrades normal dataset coverage.
@@ -79,6 +82,28 @@ A destination repository must already be initialized; use the existing
 manual initialization workflow if needed, not a new account. No change
 to the configured TeraBox account or repository password.
 
+## Install or update the exact candidate (manual)
+
+Use the existing Compose candidate workflow on independently healthy app/state
+storage. Download the CI artifact for the exact reviewed commit and extract it.
+Before making any change, inspect its README and verify `sha256sum -c SHA256SUMS`.
+Stop the prior application and make a backup of the stopped private state
+(including the SQLite/WAL files) and `engine.json`, then apply the opt-in fields
+above. If the state is on the affected pool, do not start an application there.
+Do not enable rescue while ordinary jobs are still running. Load the packaged
+image with `gzip -dc terabeckup-image.tar.gz | docker load`, and verify that
+`docker image inspect --format '{{.Id}}' "$(cat IMAGE_TAG)"` exactly matches
+`IMAGE_ID`. Set `TERABECKUP_IMAGE` to the exact `IMAGE_TAG`, keeping
+`pull_policy: never`. Preserve the existing persistent `/work` and setup-plan
+binds, and add each approved, exact dataset separately using the same
+read-only bind pattern in `compose.truenas.rc.yaml`. Do not grant the
+container extra privileges or write access to the source. Validate the Compose
+configuration and restart only the isolated application. Its existing saved
+configuration is used and no automatic new rescue is queued: the emergency
+page requires a fresh explicit selection and confirmation. A previously saved
+emergency queue is not an implicit new authorization; inspect Jobs before
+starting or resuming any previous rescue.
+
 After the operator restarts the isolated application, open **Emergency**,
 inspect approved datasets, choose the correct existing destination, and
 tick the datasets in the desired order. Confirm the warning and the exact
@@ -90,6 +115,8 @@ terminal, verification is complete, and normal storage health is restored.
 
 - GET /v1/truenas/emergency — approved candidates, metadata size estimates,
   current status and readiness. Disabled unless opted in.
+- GET /v1/truenas/emergency/capacity?repository=backup — read-only free bytes
+  from the configured destination; unavailable quota is an error.
 - POST /v1/truenas/emergency — one confirmed priority-ordered batch, e.g.
   `{"repository":"backup","datasets":["tank/documents","tank/photos"],"confirmed":true}`.
   An active job, queued rescue batch, blocked destination, invalid/missing or

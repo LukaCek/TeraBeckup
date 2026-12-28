@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/LukaCek/TeraBeckup/internal/store"
 )
@@ -37,6 +40,48 @@ func (m *Manager) EnableEmergencySources(sources []string) error {
 	return nil
 }
 
+// EmergencyCapacity only queries destination metadata and never reads the source.
+// A missing quota must not be interpreted as unlimited free space.
+func (m *Manager) EmergencyCapacity(ctx context.Context) (uint64, error) {
+	if !m.snapshotOnly || m.config.RestoreOnly {
+		return 0, ErrConfig
+	}
+	if !m.remote {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(filepath.Dir(m.config.Location), &st); err != nil || st.Bsize <= 0 {
+			return 0, ErrConfig
+		}
+		return st.Bavail * uint64(st.Bsize), nil
+	}
+	if err := privateFile(m.config.RcloneConfig); err != nil {
+		return 0, ErrConfig
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, m.rclone, "about", "terabox:", "--json", "--timeout", "15s", "--contimeout", "10s", "--retries", "1", "--low-level-retries", "1")
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + filepath.Dir(m.config.PasswordFile), "RCLONE_CONFIG=" + m.config.RcloneConfig}
+	var out boundedCatalog
+	cmd.Stdout = &out
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil || out.overflow {
+		return 0, ErrConfig
+	}
+	var quota struct {
+		Free  *uint64 `json:"free"`
+		Total *uint64 `json:"total"`
+	}
+	if json.Unmarshal(out.buf.Bytes(), &quota) != nil || quota.Free == nil || (quota.Total != nil && *quota.Free > *quota.Total) {
+		return 0, ErrConfig
+	}
+	return *quota.Free, nil
+}
+
+type emergencyDestinationError struct{ code string }
+
+func (e emergencyDestinationError) Error() string         { return e.code }
+func (e emergencyDestinationError) JobResultCode() string { return e.code }
+
 // RunEmergency is internal to the trusted TrueNAS emergency runner, after it
 // attests the exact read-only mount. It never writes to the source.
 func (m *Manager) RunEmergency(ctx context.Context, j store.Job, w io.Writer) error {
@@ -46,8 +91,15 @@ func (m *Manager) RunEmergency(ctx context.Context, j store.Job, w io.Writer) er
 	if w == nil {
 		w = io.Discard
 	}
+	free, err := m.EmergencyCapacity(ctx)
+	if err != nil {
+		return emergencyDestinationError{"emergency_destination_capacity_unavailable"}
+	}
+	if free == 0 {
+		return emergencyDestinationError{"emergency_destination_full"}
+	}
 	detector := &rescueSummary{}
-	err := m.run(ctx, j, io.MultiWriter(w, detector), "")
+	err = m.run(ctx, j, io.MultiWriter(w, detector), "")
 	var partial emergencyPartialError
 	if err != nil && !errors.As(err, &partial) {
 		return err

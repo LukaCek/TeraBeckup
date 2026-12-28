@@ -345,7 +345,7 @@ function resetEmergency(){
  emergencyRows=[];emergencyOrder=[];emergencyFresh=false;
  $("emergency-repo").replaceChildren();$("emergency-datasets").replaceChildren();
  $("emergency-confirm").checked=false;$("emergency-submit").disabled=true;
- put("emergency-status","Mode not checked.");put("emergency-order","");put("emergency-message","");
+ put("emergency-capacity","Free space not checked. The worker rechecks before every dataset.");put("emergency-status","Mode not checked.");put("emergency-order","");put("emergency-message","");
 }
 function renderEmergency(){
  const repo=$("emergency-repo").value;
@@ -378,7 +378,13 @@ async function inspectEmergency(){
  finally{emergencyBusy=false;if(seq===generation)renderEmergency();}
 }
 $("emergency-refresh").addEventListener("click",inspectEmergency);
-$("emergency-repo").addEventListener("change",()=>{emergencyOrder=[];$("emergency-confirm").checked=false;renderEmergency();});
+$("emergency-capacity-check").addEventListener("click",async()=>{
+ const repository=$("emergency-repo").value,seq=generation;if(!token||!repository)return;
+ put("emergency-capacity","Checking destination metadata…");
+ try{const x=await request("/v1/truenas/emergency/capacity?repository="+encodeURIComponent(repository));if(seq===generation&&repository===$("emergency-repo").value)put("emergency-capacity",(x.free_bytes/1024**3).toFixed(2)+" GiB free. Source estimates are not upload sizes.");}
+ catch(e){if(seq===generation&&repository===$("emergency-repo").value)put("emergency-capacity","Free space unavailable; rescue will refuse to start if quota is unknown.");}
+});
+$("emergency-repo").addEventListener("change",()=>{put("emergency-capacity","Free space not checked. The worker rechecks before every dataset.");emergencyOrder=[];$("emergency-confirm").checked=false;renderEmergency();});
 $("emergency-confirm").addEventListener("change",renderEmergency);
 $("emergency-submit").addEventListener("click",async()=>{
  if(!token||!emergencyFresh||emergencyBusy||!$("emergency-confirm").checked||!emergencyOrder.length)return;

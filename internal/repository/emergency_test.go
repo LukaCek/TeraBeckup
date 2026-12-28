@@ -109,3 +109,36 @@ func TestEmergencyRealResticPartial(t *testing.T) {
 		t.Fatal("snapshot dir unexpectedly included", err)
 	}
 }
+
+func TestEmergencyDestinationQuota(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, "rclone.conf")
+	if err := os.WriteFile(cfg, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, output string
+		want         uint64
+		valid        bool
+	}{
+		{"available", `{"total":1000,"free":500}`, 500, true},
+		{"full", `{"total":1000,"free":0}`, 0, true},
+		{"missing", `{"total":1000}`, 0, false},
+		{"negative", `{"free":-1}`, 0, false},
+		{"inconsistent", `{"free":1001,"total":1000}`, 0, false},
+		{"invalid", `not json`, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(root, "fake-rclone-"+tc.name)
+			script := "#!/bin/sh\n[ \"$1\" = about ] && [ \"$2\" = terabox: ] && [ \"$3\" = --json ] || exit 5\nprintf '%s' '" + tc.output + "'\n"
+			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			m := &Manager{config: Config{RcloneConfig: cfg, PasswordFile: filepath.Join(root, "pass")}, remote: true, rclone: bin, snapshotOnly: true}
+			free, err := m.EmergencyCapacity(context.Background())
+			if free != tc.want || (err == nil) != tc.valid {
+				t.Fatalf("free=%d err=%v", free, err)
+			}
+		})
+	}
+}
